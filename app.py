@@ -51,14 +51,14 @@ def cargar_objetivos(url):
         return pd.DataFrame(columns=["Mes_Ingreso", "Marca", "Objetivo"]), str(e)
 
 # Encabezado con Título y Logo
-col_titulo, col_logo = st.columns([3, 1])
+col_titulo, col_logo = st.columns([2, 1])
 
 with col_titulo:
     st.title("📊 Tablero de Suscripciones")
 
 with col_logo:
     if os.path.exists("Logo de Autociel.jpeg"):
-        st.image("Logo de Autociel.jpeg", width=320)
+        st.image("Logo de Autociel.jpeg", width=430)
 
 st.divider()
 
