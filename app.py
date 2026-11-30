@@ -49,7 +49,14 @@ def cargar_objetivos(url):
     except Exception as e:
         return pd.DataFrame(columns=["Mes_Ingreso", "Marca", "Objetivo"]), str(e)
 
-st.title("📊 Tablero de Suscripciones")
+col_titulo, col_logo = st.columns([3, 1])
+
+with col_titulo:
+    st.title("📊 Tablero de Suscripciones")
+
+with col_logo:
+    st.image("Logo de Autociel.jpeg", width=320)
+
 st.divider()
 
 # Cargamos los datos
