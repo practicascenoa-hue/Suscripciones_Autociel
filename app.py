@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import pandas as pd
 import plotly.express as px
@@ -49,13 +50,15 @@ def cargar_objetivos(url):
     except Exception as e:
         return pd.DataFrame(columns=["Mes_Ingreso", "Marca", "Objetivo"]), str(e)
 
+# Encabezado con Título y Logo
 col_titulo, col_logo = st.columns([3, 1])
 
 with col_titulo:
     st.title("📊 Tablero de Suscripciones")
 
 with col_logo:
-    st.image("Logo de Autociel.jpeg", width=320)
+    if os.path.exists("Logo de Autociel.jpeg"):
+        st.image("Logo de Autociel.jpeg", width=320)
 
 st.divider()
 
@@ -115,9 +118,19 @@ try:
             años_disponibles = sorted(df["Año"].unique().tolist())
             años_sel = st.multiselect("📅 Seleccionar Año (dejá en blanco para todos):", años_disponibles)
             
+        nombres_meses = {
+            "01": "Enero", "02": "Febrero", "03": "Marzo", "04": "Abril",
+            "05": "Mayo", "06": "Junio", "07": "Julio", "08": "Agosto",
+            "09": "Septiembre", "10": "Octubre", "11": "Noviembre", "12": "Diciembre"
+        }
+
         with col_filtro2:
             meses_disponibles = sorted(df["Mes"].unique().tolist())
-            meses_sel = st.multiselect("📆 Seleccionar Mes (dejá en blanco para todos):", meses_disponibles)
+            meses_sel = st.multiselect(
+                "📆 Seleccionar Mes (dejá en blanco para todos):",
+                options=meses_disponibles,
+                format_func=lambda m: nombres_meses.get(m, m)
+            )
 
         df_filtrado = df.copy()
         if años_sel:
