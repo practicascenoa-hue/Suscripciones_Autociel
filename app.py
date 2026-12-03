@@ -17,6 +17,7 @@ def cargar_datos(url):
     df.columns = df.columns.str.strip()
     return df
 
+@st.cache_data(ttl=60)
 def cargar_objetivos(url):
     try:
         df_obj = pd.read_csv(url, header=None)
@@ -30,12 +31,27 @@ def cargar_objetivos(url):
         cols = ["AÑO", "MES"] + cols_marcas
         df_obj = df_obj[cols].copy()
         
+        meses_map = {
+            "enero": "01", "febrero": "02", "marzo": "03", "abril": "04",
+            "mayo": "05", "junio": "06", "julio": "07", "agosto": "08",
+            "septiembre": "09", "setiembre": "09", "octubre": "10",
+            "noviembre": "11", "diciembre": "12"
+        }
+
+        def normalizar_mes(val):
+            s = str(val).strip().lower()
+            if s in meses_map:
+                return meses_map[s]
+            num = pd.to_numeric(s, errors="coerce")
+            if pd.notna(num):
+                return str(int(num)).zfill(2)
+            return None
+
         df_obj["AÑO"] = pd.to_numeric(df_obj["AÑO"], errors="coerce")
-        df_obj["MES"] = pd.to_numeric(df_obj["MES"], errors="coerce")
+        df_obj["MES"] = df_obj["MES"].apply(normalizar_mes)
         df_obj = df_obj.dropna(subset=["AÑO", "MES"])
         
         df_obj["AÑO"] = df_obj["AÑO"].astype(int).astype(str)
-        df_obj["MES"] = df_obj["MES"].astype(int).astype(str).str.zfill(2)
         df_obj["Mes_Ingreso"] = df_obj["AÑO"] + "-" + df_obj["MES"]
         
         df_obj = df_obj.melt(id_vars=["Mes_Ingreso"], value_vars=cols_marcas, 
