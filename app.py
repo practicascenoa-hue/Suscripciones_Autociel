@@ -17,7 +17,7 @@ URL_OBJETIVOS = "https://docs.google.com/spreadsheets/d/1Juea0cEn3t7Emdtx0HexD7I
 # 2. Pedidos (Status Peugeot y Status Citroën)
 ID_PLANILLA_STATUS = "1ebc3X1sEHvKL003Tq3hSTTcVmKfgFpjIUSx53JjutPE"
 GID_STATUS_PEUGEOT = "533036020"
-GID_STATUS_CITROEN = "1779651149"
+GID_STATUS_CITROEN = "987654321"
 
 URL_STATUS_PEUGEOT = f"https://docs.google.com/spreadsheets/d/{ID_PLANILLA_STATUS}/export?format=csv&gid={GID_STATUS_PEUGEOT}"
 URL_STATUS_CITROEN = f"https://docs.google.com/spreadsheets/d/{ID_PLANILLA_STATUS}/export?format=csv&gid={GID_STATUS_CITROEN}"
