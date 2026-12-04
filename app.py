@@ -156,16 +156,13 @@ def cargar_pedidos():
     df_ped["Canal_Limpio"] = df_ped["Canal Vta."].fillna("Sin Especificar").astype(str).str.strip()
     df_ped["Es_Plan_Ahorro"] = df_ped["Canal_Limpio"].str.lower().str.contains("plan|ppaa|ahorro", regex=True)
 
-    def clasificar_estado(val):
+   def clasificar_estado(val):
         s = str(val).strip().lower()
         if "document" in s and "print" in s:
             return "Documents Print"
-        if "aceptad" in s:
+        if "accept" in s or "aceptad" in s:
             return "Aceptados Plan de Ahorro"
         return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
-
-    df_ped["Estado_Limpio"] = df_ped["Estado"].apply(clasificar_estado)
-    return df_ped, avisos
 
 # ==============================================================================
 # ENCABEZADO GLOBAL Y PESTAÑAS
