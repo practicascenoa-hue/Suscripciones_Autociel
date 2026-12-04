@@ -14,13 +14,15 @@ st.set_page_config(page_title="Tablero Comercial Autociel", layout="wide")
 URL_DATOS_SUSC = "https://docs.google.com/spreadsheets/d/1Juea0cEn3t7Emdtx0HexD7IpemaPNkHi2XoBTJ2mexc/export?format=csv&gid=2059629715"
 URL_OBJETIVOS = "https://docs.google.com/spreadsheets/d/1Juea0cEn3t7Emdtx0HexD7IpemaPNkHi2XoBTJ2mexc/export?format=csv&gid=1392546647"
 
-# 2. Pedidos (Status Peugeot y Status Citroën)
+# 2. Pedidos (Status) y Patentamientos (Planning)
 ID_PLANILLA_STATUS = "1ebc3X1sEHvKL003Tq3hSTTcVmKfgFpjIUSx53JjutPE"
 GID_STATUS_PEUGEOT = "533036020"
 GID_STATUS_CITROEN = "1779651149"
+GID_PLANNING = "581271700"
 
 URL_STATUS_PEUGEOT = f"https://docs.google.com/spreadsheets/d/{ID_PLANILLA_STATUS}/export?format=csv&gid={GID_STATUS_PEUGEOT}"
 URL_STATUS_CITROEN = f"https://docs.google.com/spreadsheets/d/{ID_PLANILLA_STATUS}/export?format=csv&gid={GID_STATUS_CITROEN}"
+URL_PLANNING = f"https://docs.google.com/spreadsheets/d/{ID_PLANILLA_STATUS}/export?format=csv&gid={GID_PLANNING}"
 
 # ==============================================================================
 # FUNCIONES AUXILIARES Y DE CARGA
@@ -50,6 +52,20 @@ def parsear_fecha_es(serie):
     for letra, num in MESES_ABREV.items():
         s = s.str.replace(letra, num, regex=False)
     return pd.to_datetime(s, errors="coerce", dayfirst=True)
+
+
+def normalizar_canal(serie):
+    s = serie.fillna("Sin Especificar").astype(str).str.strip()
+    reemplazos = {
+        "plan de ahorro": "Plan de Ahorro",
+        "plan ahorro previo": "Plan Ahorro Previo",
+        "tradicional": "Tradicional",
+        "mayorista": "Mayorista",
+        "autopatentado": "Autopatentado",
+        "ventas directas concesionario": "Ventas Directas Concesionario",
+        "consignacion": "Consignación"
+    }
+    return s.apply(lambda x: reemplazos.get(x.lower(), x if x != "" else "Sin Especificar"))
 
 
 @st.cache_data(ttl=60)
@@ -111,11 +127,9 @@ def cargar_objetivos(url):
 
 
 @st.cache_data(ttl=60)
-def cargar_pedidos():
+def cargar_status_unificado():
     dfs = []
     avisos = []
-
-    # Cargar Peugeot
     try:
         df_p = cargar_csv(URL_STATUS_PEUGEOT)
         df_p["Marca"] = "PEUGEOT"
@@ -123,42 +137,23 @@ def cargar_pedidos():
     except Exception as e:
         avisos.append(f"No se pudo leer STATUS_Peugeott: {e}")
 
-    # Cargar Citroën si ya tiene GID configurado
-    if "PEGAR_GID" not in GID_STATUS_CITROEN and GID_STATUS_CITROEN.strip() != "":
-        try:
-            df_c = cargar_csv(URL_STATUS_CITROEN)
-            df_c["Marca"] = "CITROËN"
-            dfs.append(df_c)
-        except Exception as e:
-            avisos.append(f"No se pudo leer STATUS_CITROEN: {e}")
-    else:
-        avisos.append("Falta configurar el `GID_STATUS_CITROEN` en el código para sumar los pedidos de Citroën.")
+    try:
+        df_c = cargar_csv(URL_STATUS_CITROEN)
+        df_c["Marca"] = "CITROËN"
+        dfs.append(df_c)
+    except Exception as e:
+        avisos.append(f"No se pudo leer STATUS_CITROEN: {e}")
 
     if not dfs:
         return pd.DataFrame(), avisos
 
-    df_ped = pd.concat(dfs, ignore_index=True)
-    df_ped.columns = df_ped.columns.str.strip()
+    df_st = pd.concat(dfs, ignore_index=True)
+    df_st.columns = df_st.columns.str.strip()
 
-    # Validar columnas requeridas
-    requeridas = ["Canal Vta.", "Estado", "Fecha Aprobacion"]
-    faltantes = [c for c in requeridas if c not in df_ped.columns]
-    if faltantes:
-        avisos.append(f"Faltan columnas esperadas en Status: {', '.join(faltantes)}")
-        return pd.DataFrame(), avisos
-
-    # Limpieza de Fecha Aprobacion
-    df_ped = df_ped[df_ped["Fecha Aprobacion"].notna()].copy()
-    df_ped["Fecha_Real"] = parsear_fecha_es(df_ped["Fecha Aprobacion"])
-    df_ped = df_ped.dropna(subset=["Fecha_Real"])
-
-    df_ped["Año"] = df_ped["Fecha_Real"].dt.year.astype(str)
-    df_ped["Mes"] = df_ped["Fecha_Real"].dt.month.astype(str).str.zfill(2)
-    df_ped["Mes_Aprobacion"] = df_ped["Fecha_Real"].dt.strftime("%Y-%m")
-
-    # Limpieza de Canal Vta. y Estado
-    df_ped["Canal_Limpio"] = df_ped["Canal Vta."].fillna("Sin Especificar").astype(str).str.strip()
-    df_ped["Es_Plan_Ahorro"] = df_ped["Canal_Limpio"].str.lower().str.contains("plan|ppaa|ahorro", regex=True)
+    if "Canal Vta." in df_st.columns:
+        df_st["Canal_Limpio"] = normalizar_canal(df_st["Canal Vta."])
+    else:
+        df_st["Canal_Limpio"] = "Sin Especificar"
 
     def clasificar_estado(val):
         s = str(val).strip().lower()
@@ -168,12 +163,123 @@ def cargar_pedidos():
             return "Aceptados Plan de Ahorro"
         return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
 
-    df_ped["Estado_Limpio"] = df_ped["Estado"].apply(clasificar_estado)
-    return df_ped, avisos
+    if "Estado" in df_st.columns:
+        df_st["Estado_Limpio"] = df_st["Estado"].apply(clasificar_estado)
+    else:
+        df_st["Estado_Limpio"] = "Sin Estado"
+
+    return df_st, avisos
+
+
+@st.cache_data(ttl=60)
+def cargar_planning():
+    try:
+        df_pl = cargar_csv(URL_PLANNING)
+        if "Marca" in df_pl.columns:
+            df_pl["Marca"] = df_pl["Marca"].astype(str).str.upper().str.strip()
+            df_pl["Marca"] = df_pl["Marca"].replace({"CITROEN": "CITROËN"})
+        else:
+            df_pl["Marca"] = "SIN MARCA"
+
+        if "Canal de Venta" in df_pl.columns:
+            df_pl["Canal_Limpio"] = normalizar_canal(df_pl["Canal de Venta"])
+        else:
+            df_pl["Canal_Limpio"] = "Sin Especificar"
+
+        if "Fecha de Patentamiento" in df_pl.columns:
+            df_pl["Fecha_Pat_Real"] = parsear_fecha_es(df_pl["Fecha de Patentamiento"])
+        else:
+            df_pl["Fecha_Pat_Real"] = pd.NaT
+
+        return df_pl, ""
+    except Exception as e:
+        return pd.DataFrame(), str(e)
+
+
+def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_obj=True):
+    df_m = df_agrupado.copy()
+    df_m["Color_Base"] = df_m["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 1)", "CITROËN": "rgba(231, 76, 60, 1)"}).fillna("rgba(127, 140, 141, 1)")
+    df_m["Color_Faltante"] = df_m["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.25)", "CITROËN": "rgba(231, 76, 60, 0.25)"}).fillna("rgba(127, 140, 141, 0.25)")
+
+    fig = go.Figure()
+    eje_x = [df_m[col_periodo], df_m["Marca"]]
+
+    if mostrar_obj:
+        if not df_obj_bloque.empty:
+            df_m = df_m.merge(df_obj_bloque, on=[col_periodo, "Marca"], how="left")
+            df_m["Objetivo"] = df_m["Objetivo"].fillna(0)
+        else:
+            df_m["Objetivo"] = 0
+
+        df_m["Base"] = df_m.apply(lambda r: min(r["Cantidad"], r["Objetivo"]) if r["Objetivo"] > 0 else r["Cantidad"], axis=1)
+        df_m["Faltante"] = df_m.apply(lambda r: max(0, r["Objetivo"] - r["Cantidad"]) if r["Objetivo"] > 0 else 0, axis=1)
+        df_m["Excedente"] = df_m.apply(lambda r: max(0, r["Cantidad"] - r["Objetivo"]) if r["Objetivo"] > 0 else 0, axis=1)
+
+        def etiqueta(row):
+            if row["Cantidad"] == 0:
+                return ""
+            if row["Objetivo"] > 0:
+                pct = (row["Cantidad"] / row["Objetivo"]) * 100
+                return f"{int(row['Cantidad'])} ({pct:.0f}%)"
+            return str(int(row["Cantidad"]))
+
+        df_m["Etiqueta"] = df_m.apply(etiqueta, axis=1)
+
+        fig.add_trace(go.Bar(
+            x=eje_x, y=df_m["Base"], name="Realizado",
+            marker_color=df_m["Color_Base"], text=df_m["Etiqueta"],
+            textposition="inside", insidetextanchor="middle",
+            insidetextfont=dict(color="white", size=13, weight="bold"),
+            showlegend=False, hoverinfo="y+name"
+        ))
+        fig.add_trace(go.Bar(
+            x=eje_x, y=df_m["Faltante"], name="Faltante",
+            marker_color=df_m["Color_Faltante"],
+            marker_line=dict(color=df_m["Color_Base"], width=1.5),
+            text=[""] * len(df_m), showlegend=False, hoverinfo="y+name"
+        ))
+        fig.add_trace(go.Bar(
+            x=eje_x, y=df_m["Excedente"], name="Sobre Ejecución",
+            marker_color=df_m["Color_Base"], text=[""] * len(df_m),
+            showlegend=False, hoverinfo="y+name"
+        ))
+
+        df_obj_val = df_m[df_m["Objetivo"] > 0]
+        if not df_obj_val.empty:
+            meses_m = df_m[col_periodo].nunique()
+            size_l = 45 if meses_m <= 3 else (28 if meses_m <= 6 else (20 if meses_m <= 9 else 15))
+            fig.add_trace(go.Scatter(
+                x=[df_obj_val[col_periodo], df_obj_val["Marca"]],
+                y=df_obj_val["Objetivo"], mode="markers", name="Objetivo",
+                marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=4)),
+                hoverinfo="skip", showlegend=False
+            ))
+
+        fig.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,1)", name="Realizado"))
+        fig.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,0.25)", marker_line=dict(color="rgba(128,128,128,1)", width=1.5), name="Faltante a la Meta"))
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
+
+        fig.update_layout(
+            barmode="stack", margin=dict(t=40),
+            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title=""),
+            xaxis=dict(title=""), uniformtext_minsize=12, uniformtext_mode='show'
+        )
+    else:
+        fig.add_trace(go.Bar(
+            x=eje_x, y=df_m["Cantidad"], name="Realizado",
+            marker_color=df_m["Color_Base"], text=df_m["Cantidad"].astype(str),
+            textposition="auto", insidetextanchor="middle",
+            insidetextfont=dict(color="white", size=13, weight="bold"),
+            outsidetextfont=dict(color="black", size=12, weight="bold"),
+            showlegend=False, hoverinfo="y+name"
+        ))
+        fig.update_layout(margin=dict(t=40), showlegend=False, xaxis=dict(title=""))
+
+    return fig
 
 
 # ==============================================================================
-# ENCABEZADO GLOBAL Y PESTAÑAS
+# ENCABEZADO GLOBAL Y CARGA BASE
 # ==============================================================================
 col_titulo, col_logo = st.columns([2, 1])
 
@@ -187,6 +293,9 @@ with col_logo:
 objetivos_dict, error_obj = cargar_objetivos(URL_OBJETIVOS)
 if error_obj:
     st.warning(f"⚠️ No se pudieron cargar los objetivos. Error detectado: {error_obj}")
+
+df_status_global, avisos_status = cargar_status_unificado()
+df_planning_global, error_planning = cargar_planning()
 
 tab_susc, tab_ped, tab_pat = st.tabs([
     "📊 Suscripciones",
@@ -202,8 +311,7 @@ with tab_susc:
         df = cargar_csv(URL_DATOS_SUSC)
         df_objetivos_susc = objetivos_dict["suscripciones"].rename(columns={"Periodo": "Mes_Ingreso"})
 
-        df["Marca"] = df["Marca"].astype(str).str.upper().str.strip()
-        df["Marca"] = df["Marca"].replace({"CITROEN": "CITROËN"})
+        df["Marca"] = df["Marca"].astype(str).str.upper().str.strip().replace({"CITROEN": "CITROËN"})
         df = df[df["ESTADO"].astype(str).str.lower().str.strip().isin(["aceptado", "aceptada"])]
 
         df = df[df["Fecha  de Ingreso en CISA"].notna()]
@@ -257,85 +365,8 @@ with tab_susc:
                 with col_graf1:
                     st.markdown("### 🏢 Cumplimiento vs Meta")
                     mostrar_objetivos = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="susc_obj")
-
                     df_marca = df_filtrado.groupby(["Mes_Ingreso", "Marca"]).size().reset_index(name="Cantidad")
-                    df_marca["Color_Base"] = df_marca["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 1)", "CITROËN": "rgba(231, 76, 60, 1)"})
-                    df_marca["Color_Faltante"] = df_marca["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.25)", "CITROËN": "rgba(231, 76, 60, 0.25)"})
-
-                    fig_marca = go.Figure()
-                    eje_x_agrupado = [df_marca["Mes_Ingreso"], df_marca["Marca"]]
-
-                    if mostrar_objetivos:
-                        if not df_objetivos_susc.empty:
-                            df_marca = df_marca.merge(df_objetivos_susc, on=["Mes_Ingreso", "Marca"], how="left")
-                            df_marca["Objetivo"] = df_marca["Objetivo"].fillna(0)
-                        else:
-                            df_marca["Objetivo"] = 0
-
-                        df_marca["Base"] = df_marca.apply(lambda r: min(r["Cantidad"], r["Objetivo"]) if r["Objetivo"] > 0 else r["Cantidad"], axis=1)
-                        df_marca["Faltante"] = df_marca.apply(lambda r: max(0, r["Objetivo"] - r["Cantidad"]) if r["Objetivo"] > 0 else 0, axis=1)
-                        df_marca["Excedente"] = df_marca.apply(lambda r: max(0, r["Cantidad"] - r["Objetivo"]) if r["Objetivo"] > 0 else 0, axis=1)
-
-                        def generar_etiqueta(row):
-                            if row["Cantidad"] == 0:
-                                return ""
-                            if row["Objetivo"] > 0:
-                                pct = (row["Cantidad"] / row["Objetivo"]) * 100
-                                return f"{int(row['Cantidad'])} ({pct:.0f}%)"
-                            return str(int(row["Cantidad"]))
-
-                        df_marca["Etiqueta_Principal"] = df_marca.apply(generar_etiqueta, axis=1)
-
-                        fig_marca.add_trace(go.Bar(
-                            x=eje_x_agrupado, y=df_marca["Base"], name="Realizado",
-                            marker_color=df_marca["Color_Base"], text=df_marca["Etiqueta_Principal"],
-                            textposition="inside", insidetextanchor="middle",
-                            insidetextfont=dict(color="white", size=13, weight="bold"),
-                            showlegend=False, hoverinfo="y+name"
-                        ))
-                        fig_marca.add_trace(go.Bar(
-                            x=eje_x_agrupado, y=df_marca["Faltante"], name="Faltante",
-                            marker_color=df_marca["Color_Faltante"],
-                            marker_line=dict(color=df_marca["Color_Base"], width=1.5),
-                            text=[""] * len(df_marca), showlegend=False, hoverinfo="y+name"
-                        ))
-                        fig_marca.add_trace(go.Bar(
-                            x=eje_x_agrupado, y=df_marca["Excedente"], name="Sobre Ejecución",
-                            marker_color=df_marca["Color_Base"], text=[""] * len(df_marca),
-                            showlegend=False, hoverinfo="y+name"
-                        ))
-
-                        df_obj_validos = df_marca[df_marca["Objetivo"] > 0]
-                        if not df_obj_validos.empty:
-                            meses_mostrados = df_marca["Mes_Ingreso"].nunique()
-                            size_linea = 45 if meses_mostrados <= 3 else (28 if meses_mostrados <= 6 else (20 if meses_mostrados <= 9 else 15))
-                            fig_marca.add_trace(go.Scatter(
-                                x=[df_obj_validos["Mes_Ingreso"], df_obj_validos["Marca"]],
-                                y=df_obj_validos["Objetivo"], mode="markers", name="Objetivo",
-                                marker=dict(symbol="line-ew", size=size_linea, line=dict(color="black", width=4)),
-                                hoverinfo="skip", showlegend=False
-                            ))
-
-                        fig_marca.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,1)", name="Realizado"))
-                        fig_marca.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,0.25)", marker_line=dict(color="rgba(128,128,128,1)", width=1.5), name="Faltante a la Meta"))
-                        fig_marca.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
-
-                        fig_marca.update_layout(
-                            barmode="stack", margin=dict(t=40),
-                            legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title=""),
-                            xaxis=dict(title=""), uniformtext_minsize=12, uniformtext_mode='show'
-                        )
-                    else:
-                        fig_marca.add_trace(go.Bar(
-                            x=eje_x_agrupado, y=df_marca["Cantidad"], name="Suscripciones",
-                            marker_color=df_marca["Color_Base"], text=df_marca["Cantidad"].astype(str),
-                            textposition="auto", insidetextanchor="middle",
-                            insidetextfont=dict(color="white", size=13, weight="bold"),
-                            outsidetextfont=dict(color="black", size=12, weight="bold"),
-                            showlegend=False, hoverinfo="y+name"
-                        ))
-                        fig_marca.update_layout(margin=dict(t=40), showlegend=False, xaxis=dict(title=""))
-
+                    fig_marca = grafico_cumplimiento_marca(df_marca, "Mes_Ingreso", df_objetivos_susc, mostrar_objetivos)
                     st.plotly_chart(fig_marca, use_container_width=True)
 
                 with col_graf2:
@@ -376,13 +407,21 @@ with tab_susc:
 # PESTAÑA 2: PEDIDOS (FOCO EN PLAN DE AHORRO + RESTO DE CANALES)
 # ==============================================================================
 with tab_ped:
-    df_ped, avisos_ped = cargar_pedidos()
+    for aviso in avisos_status:
+        st.warning(f"⚠️ {aviso}")
+
     df_objetivos_ped = objetivos_dict["pedidos"].rename(columns={"Periodo": "Mes_Aprobacion"})
 
-    for aviso in avisos_ped:
-        st.info(f"ℹ️ {aviso}")
+    if not df_status_global.empty and "Fecha Aprobacion" in df_status_global.columns:
+        df_ped = df_status_global[df_status_global["Fecha Aprobacion"].notna()].copy()
+        df_ped["Fecha_Real"] = parsear_fecha_es(df_ped["Fecha Aprobacion"])
+        df_ped = df_ped.dropna(subset=["Fecha_Real"])
 
-    if not df_ped.empty:
+        df_ped["Año"] = df_ped["Fecha_Real"].dt.year.astype(str)
+        df_ped["Mes"] = df_ped["Fecha_Real"].dt.month.astype(str).str.zfill(2)
+        df_ped["Mes_Aprobacion"] = df_ped["Fecha_Real"].dt.strftime("%Y-%m")
+        df_ped["Es_Plan_Ahorro"] = df_ped["Canal_Limpio"].str.lower().str.contains("plan|ppaa|ahorro", regex=True)
+
         st.subheader("🔍 Filtros de Pedidos")
         col_pf1, col_pf2, col_pf3 = st.columns(3)
 
@@ -419,7 +458,6 @@ with tab_ped:
         pct_doc = (cant_doc_print / total_ppaa * 100) if total_ppaa > 0 else 0
         pct_acep = (cant_aceptados / total_ppaa * 100) if total_ppaa > 0 else 0
 
-        # Calcular objetivo total para el período filtrado
         meta_periodo = 0
         if not df_objetivos_ped.empty and not df_ppaa.empty:
             periodos_activos = df_ppaa["Mes_Aprobacion"].unique().tolist()
@@ -477,7 +515,6 @@ with tab_ped:
                 fig_ppaa = go.Figure()
                 eje_x_ped = [grp_ppaa["Mes_Aprobacion"], grp_ppaa["Marca"]]
 
-                # 1. Documents Print (Pagados / Chasis)
                 fig_ppaa.add_trace(go.Bar(
                     x=eje_x_ped, y=grp_ppaa["Documents Print"], name="Documents Print",
                     marker_color=grp_ppaa["Color_Solido"],
@@ -487,7 +524,6 @@ with tab_ped:
                     showlegend=False
                 ))
 
-                # 2. Aceptados Plan de Ahorro (Pendientes de pago)
                 fig_ppaa.add_trace(go.Bar(
                     x=eje_x_ped, y=grp_ppaa["Aceptados Plan de Ahorro"], name="Aceptados PPAA",
                     marker_color=grp_ppaa["Color_Medio"],
@@ -497,7 +533,6 @@ with tab_ped:
                     showlegend=False
                 ))
 
-                # 3. Faltante hasta la meta
                 fig_ppaa.add_trace(go.Bar(
                     x=eje_x_ped, y=grp_ppaa["Faltante"], name="Faltante a Meta",
                     marker_color=grp_ppaa["Color_Claro"],
@@ -507,7 +542,6 @@ with tab_ped:
                     showlegend=False
                 ))
 
-                # 4. Línea horizontal de Objetivo
                 df_obj_ped_val = grp_ppaa[grp_ppaa["Objetivo"] > 0]
                 if not df_obj_ped_val.empty:
                     meses_m = grp_ppaa["Mes_Aprobacion"].nunique()
@@ -519,7 +553,6 @@ with tab_ped:
                         hoverinfo="skip", showlegend=False
                     ))
 
-                # Leyenda limpia
                 fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,1)", name="Documents Print"))
                 fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.52)", name="Aceptados PPAA (Pend. Pago)"))
                 fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.16)", marker_line=dict(color="rgba(100,100,100,1)", width=1.2), name="Faltante a la Meta"))
@@ -567,15 +600,178 @@ with tab_ped:
 
         cols_ped_deseadas = [
             "Marca", "Canal_Limpio", "Estado_Limpio", "Fecha Aprobacion",
-            "cliente de planning", "Vendedor", "Modelo", "Chasis", "VIN", "Grupo", "Orden"
+            "cliente de planning", "Modelo", "VIN", "Grupo", "Orden"
         ]
         cols_ped_finales = [c for c in cols_ped_deseadas if c in df_tabla_ped.columns]
-
-        df_tabla_ped = df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)
-        st.dataframe(df_tabla_ped[cols_ped_finales], use_container_width=True, hide_index=True)
+        st.dataframe(df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)[cols_ped_finales], use_container_width=True, hide_index=True)
 
 # ==============================================================================
-# PESTAÑA 3: PATENTAMIENTOS (PRÓXIMO PASO)
+# PESTAÑA 3: PATENTAMIENTOS (PLANNING REALIZADOS + VIN EN ESPERA EN STATUS)
 # ==============================================================================
 with tab_pat:
-    st.info("🚧 Próximo paso: conectamos acá la hoja **Planning** (patentamientos realizados por mes, marca y canal) + las unidades con **VIN asignado en espera de arribo/papeles**.")
+    if error_planning:
+        st.error(f"Error al cargar la hoja Planning: {error_planning}")
+
+    df_objetivos_pat = objetivos_dict["patentamientos"].rename(columns={"Periodo": "Mes_Patentamiento"})
+
+    # 1. Preparar datos de patentamientos realizados (Planning con Fecha de Patentamiento)
+    df_pat = pd.DataFrame()
+    chasis_patentados = set()
+
+    if not df_planning_global.empty:
+        if "Chasis" in df_planning_global.columns:
+            df_con_pat = df_planning_global[df_planning_global["Fecha_Pat_Real"].notna()]
+            chasis_patentados = set(df_con_pat["Chasis"].dropna().astype(str).str.upper().str.strip())
+
+        df_pat = df_planning_global[df_planning_global["Fecha_Pat_Real"].notna()].copy()
+        df_pat["Año"] = df_pat["Fecha_Pat_Real"].dt.year.astype(str)
+        df_pat["Mes"] = df_pat["Fecha_Pat_Real"].dt.month.astype(str).str.zfill(2)
+        df_pat["Mes_Patentamiento"] = df_pat["Fecha_Pat_Real"].dt.strftime("%Y-%m")
+
+    # 2. Preparar cartera en espera de patentar (Status con VIN asignado y aún no patentado en Planning)
+    df_espera = pd.DataFrame()
+    if not df_status_global.empty and "VIN" in df_status_global.columns:
+        df_espera = df_status_global.copy()
+        df_espera["VIN_Limpio"] = df_espera["VIN"].fillna("").astype(str).str.upper().str.strip()
+        df_espera = df_espera[
+            (~df_espera["VIN_Limpio"].isin(["", "NAN", "NONE", "0", "-"])) &
+            (df_espera["VIN_Limpio"].str.len() >= 6)
+        ]
+        # Excluir los que ya figuran con Fecha de Patentamiento en Planning
+        if chasis_patentados:
+            df_espera = df_espera[~df_espera["VIN_Limpio"].isin(chasis_patentados)]
+        # Si Status tiene columna Patente o Fecha Patentamiento cargada, excluirlos también
+        for col_check in ["Patente", "Fecha Patentamiento", "Fecha de Patentamiento"]:
+            if col_check in df_espera.columns:
+                df_espera = df_espera[df_espera[col_check].isna() | (df_espera[col_check].astype(str).str.strip().isin(["", "nan", "None"]))]
+
+    if not df_pat.empty:
+        st.subheader("🔍 Filtros de Patentamientos Realizados")
+        col_patf1, col_patf2, col_patf3 = st.columns(3)
+
+        with col_patf1:
+            pat_anios = st.multiselect("📅 Seleccionar Año:", sorted(df_pat["Año"].unique().tolist()), key="pat_anio")
+        with col_patf2:
+            pat_meses = st.multiselect(
+                "📆 Seleccionar Mes:",
+                options=sorted(df_pat["Mes"].unique().tolist()),
+                format_func=lambda m: NOMBRES_MESES.get(m, m),
+                key="pat_mes"
+            )
+        with col_patf3:
+            pat_marcas = st.multiselect("🚘 Seleccionar Marca:", sorted(df_pat["Marca"].unique().tolist()), key="pat_marca")
+
+        df_pat_filtrado = df_pat.copy()
+        if pat_anios:
+            df_pat_filtrado = df_pat_filtrado[df_pat_filtrado["Año"].isin(pat_anios)]
+        if pat_meses:
+            df_pat_filtrado = df_pat_filtrado[df_pat_filtrado["Mes"].isin(pat_meses)]
+        if pat_marcas:
+            df_pat_filtrado = df_pat_filtrado[df_pat_filtrado["Marca"].isin(pat_marcas)]
+
+        st.divider()
+
+        # ---------------- KPIs PRINCIPALES ----------------
+        total_pat = len(df_pat_filtrado)
+        cant_pat_ppaa = len(df_pat_filtrado[df_pat_filtrado["Canal_Limpio"].str.lower().str.contains("plan|ppaa|ahorro", regex=True)])
+        pct_pat_ppaa = (cant_pat_ppaa / total_pat * 100) if total_pat > 0 else 0
+
+        meta_pat_periodo = 0
+        if not df_objetivos_pat.empty and not df_pat_filtrado.empty:
+            periodos_pat = df_pat_filtrado["Mes_Patentamiento"].unique().tolist()
+            marcas_pat = df_pat_filtrado["Marca"].unique().tolist()
+            meta_pat_periodo = int(df_objetivos_pat[
+                (df_objetivos_pat["Mes_Patentamiento"].isin(periodos_pat)) &
+                (df_objetivos_pat["Marca"].isin(marcas_pat))
+            ]["Objetivo"].sum())
+
+        pk1, pk2, pk3, pk4 = st.columns(4)
+        pk1.metric("🚗 Total Patentados (Período)", total_pat)
+        if meta_pat_periodo > 0:
+            cumpl_pat = (total_pat / meta_pat_periodo) * 100
+            pk2.metric("🎯 Objetivo Patentamientos", meta_pat_periodo, f"{cumpl_pat:.0f}% cumplido")
+        else:
+            pk2.metric("🎯 Objetivo Patentamientos", "Sin cargar")
+        pk3.metric("📋 Canal Plan de Ahorro", f"{cant_pat_ppaa} ({pct_pat_ppaa:.0f}%)")
+        pk4.metric("⏳ En Espera de Patentar (Con VIN)", len(df_espera))
+
+        # ---------------- GRÁFICOS DE PATENTAMIENTOS REALIZADOS ----------------
+        col_patg1, col_patg2 = st.columns([3, 2])
+
+        with col_patg1:
+            st.markdown("### 🏢 Patentamientos Realizados vs. Meta")
+            mostrar_obj_pat = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="pat_obj")
+
+            df_pat_marca = df_pat_filtrado[df_pat_filtrado["Marca"].isin(["PEUGEOT", "CITROËN"])].groupby(["Mes_Patentamiento", "Marca"]).size().reset_index(name="Cantidad")
+            if not df_pat_marca.empty:
+                fig_pat_marca = grafico_cumplimiento_marca(df_pat_marca, "Mes_Patentamiento", df_objetivos_pat, mostrar_obj_pat)
+                st.plotly_chart(fig_pat_marca, use_container_width=True)
+            else:
+                st.info("No hay registros de Peugeot o Citroën para el filtro seleccionado.")
+
+        with col_patg2:
+            st.markdown("### 🌐 Patentamientos por Canal de Venta")
+            df_pat_canal = df_pat_filtrado.groupby(["Canal_Limpio", "Marca"]).size().reset_index(name="Cantidad")
+            if not df_pat_canal.empty:
+                fig_pat_canal = px.bar(
+                    df_pat_canal, x="Cantidad", y="Canal_Limpio", color="Marca",
+                    orientation="h", text="Cantidad",
+                    color_discrete_map={"PEUGEOT": "#2E86C1", "CITROËN": "#E74C3C"},
+                    labels={"Cantidad": "Unidades Patentadas", "Canal_Limpio": ""}
+                )
+                fig_pat_canal.update_traces(textposition="inside", textfont=dict(color="white", weight="bold"))
+                fig_pat_canal.update_layout(barmode="stack", margin=dict(t=45), legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title=""))
+                st.plotly_chart(fig_pat_canal, use_container_width=True)
+
+        st.divider()
+
+        # ---------------- TABLA 1: PATENTAMIENTOS REALIZADOS ----------------
+        st.subheader("📋 Detalle de Unidades Patentadas (Planning)")
+        canales_pat_disp = sorted(df_pat_filtrado["Canal_Limpio"].unique().tolist())
+        canales_pat_sel = st.multiselect("Filtrar por Canal de Venta:", canales_pat_disp, key="pat_canal_tabla")
+
+        df_tabla_pat = df_pat_filtrado.copy()
+        if canales_pat_sel:
+            df_tabla_pat = df_tabla_pat[df_tabla_pat["Canal_Limpio"].isin(canales_pat_sel)]
+
+        cols_pat_deseadas = [
+            "Marca", "Canal_Limpio", "Fecha de Patentamiento", "Patente",
+            "Cliente", "Modelo", "Chasis", "Vendedor", "Estado Administrativo", "Ubicación"
+        ]
+        cols_pat_finales = [c for c in cols_pat_deseadas if c in df_tabla_pat.columns]
+        st.dataframe(df_tabla_pat.sort_values(by="Fecha_Pat_Real", ascending=False)[cols_pat_finales], use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    # ---------------- BLOQUE 2: UNIDADES CON VIN EN ESPERA DE PATENTAR ----------------
+    st.markdown("## ⏳ Unidades con VIN Asignado en Espera de Patentar (Status)")
+    if not df_espera.empty:
+        cant_esp_peu = len(df_espera[df_espera["Marca"] == "PEUGEOT"])
+        cant_esp_cit = len(df_espera[df_espera["Marca"] == "CITROËN"])
+
+        ek1, ek2, ek3 = st.columns(3)
+        ek1.metric("🚘 Total Unidades con VIN sin Patentar", len(df_espera))
+        ek2.metric("🔵 Peugeot en Espera", cant_esp_peu)
+        ek3.metric("🔴 Citroën en Espera", cant_esp_cit)
+
+        col_ef1, col_ef2 = st.columns(2)
+        with col_ef1:
+            esp_marca_sel = st.multiselect("Filtrar Espera por Marca:", sorted(df_espera["Marca"].unique().tolist()), key="esp_marca")
+        with col_ef2:
+            esp_canal_sel = st.multiselect("Filtrar Espera por Canal:", sorted(df_espera["Canal_Limpio"].unique().tolist()), key="esp_canal")
+
+        df_espera_tabla = df_espera.copy()
+        if esp_marca_sel:
+            df_espera_tabla = df_espera_tabla[df_espera_tabla["Marca"].isin(esp_marca_sel)]
+        if esp_canal_sel:
+            df_espera_tabla = df_espera_tabla[df_espera_tabla["Canal_Limpio"].isin(esp_canal_sel)]
+
+        cols_esp_deseadas = [
+            "Marca", "Canal_Limpio", "Estado_Limpio", "VIN",
+            "cliente de planning", "Modelo", "Color",
+            "Fecha Asignacion", "Fecha Factura", "Fecha Despacho"
+        ]
+        cols_esp_finales = [c for c in cols_esp_deseadas if c in df_espera_tabla.columns]
+        st.dataframe(df_espera_tabla[cols_esp_finales], use_container_width=True, hide_index=True)
+    else:
+        st.success("✅ No hay unidades con VIN pendientes de patentar registradas en Status.")
