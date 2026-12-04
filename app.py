@@ -551,3 +551,31 @@ with tab_ped:
         st.divider()
 
         # ---------------- TABLA DE DETALLE DE PEDIDOS ----------------
+        st.subheader("📋 Detalle de Pedidos")
+        col_t1, col_t2 = st.columns([1, 2])
+        with col_t1:
+            solo_pendientes_pago = st.toggle("⏳ Ver solo Aceptados PPAA (Pendientes de pago)", value=False)
+        with col_t2:
+            canales_disp = sorted(df_ped_filtrado["Canal_Limpio"].unique().tolist())
+            canales_sel = st.multiselect("Filtrar por Canal de Venta:", canales_disp, key="ped_canal_tabla")
+
+        df_tabla_ped = df_ped_filtrado.copy()
+        if solo_pendientes_pago:
+            df_tabla_ped = df_tabla_ped[(df_tabla_ped["Es_Plan_Ahorro"]) & (df_tabla_ped["Estado_Limpio"] == "Aceptados Plan de Ahorro")]
+        if canales_sel:
+            df_tabla_ped = df_tabla_ped[df_tabla_ped["Canal_Limpio"].isin(canales_sel)]
+
+        cols_ped_deseadas = [
+            "Marca", "Canal_Limpio", "Estado_Limpio", "Fecha Aprobacion",
+            "cliente de planning", "Vendedor", "Modelo", "Chasis", "VIN", "Grupo", "Orden"
+        ]
+        cols_ped_finales = [c for c in cols_ped_deseadas if c in df_tabla_ped.columns]
+
+        df_tabla_ped = df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)
+        st.dataframe(df_tabla_ped[cols_ped_finales], use_container_width=True, hide_index=True)
+
+# ==============================================================================
+# PESTAÑA 3: PATENTAMIENTOS (PRÓXIMO PASO)
+# ==============================================================================
+with tab_pat:
+    st.info("🚧 Próximo paso: conectamos acá la hoja **Planning** (patentamientos realizados por mes, marca y canal) + las unidades con **VIN asignado en espera de arribo/papeles**.")
