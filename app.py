@@ -44,17 +44,20 @@ NOMBRES_MESES = {
     "09": "Septiembre", "10": "Octubre", "11": "Noviembre", "12": "Diciembre"
 }
 
+
 def parsear_fecha_es(serie):
     s = serie.astype(str).str.lower().str.strip()
     for letra, num in MESES_ABREV.items():
         s = s.str.replace(letra, num, regex=False)
     return pd.to_datetime(s, errors="coerce", dayfirst=True)
 
+
 @st.cache_data(ttl=60)
 def cargar_csv(url):
     df = pd.read_csv(url)
     df.columns = df.columns.str.strip()
     return df
+
 
 @st.cache_data(ttl=60)
 def cargar_objetivos(url):
@@ -63,7 +66,7 @@ def cargar_objetivos(url):
     try:
         df_raw = pd.read_csv(url, header=None)
         fila_header = df_raw[df_raw.apply(lambda x: x.astype(str).str.contains('AÑO', case=False).any(), axis=1)].index[0]
-        
+
         df_raw.columns = df_raw.iloc[fila_header].astype(str).str.strip().str.upper()
         df_raw = df_raw.iloc[fila_header + 1:].copy()
 
@@ -106,11 +109,12 @@ def cargar_objetivos(url):
     except Exception as e:
         return objetivos, str(e)
 
+
 @st.cache_data(ttl=60)
 def cargar_pedidos():
     dfs = []
     avisos = []
-    
+
     # Cargar Peugeot
     try:
         df_p = cargar_csv(URL_STATUS_PEUGEOT)
@@ -156,13 +160,17 @@ def cargar_pedidos():
     df_ped["Canal_Limpio"] = df_ped["Canal Vta."].fillna("Sin Especificar").astype(str).str.strip()
     df_ped["Es_Plan_Ahorro"] = df_ped["Canal_Limpio"].str.lower().str.contains("plan|ppaa|ahorro", regex=True)
 
-   def clasificar_estado(val):
+    def clasificar_estado(val):
         s = str(val).strip().lower()
         if "document" in s and "print" in s:
             return "Documents Print"
         if "accept" in s or "aceptad" in s:
             return "Aceptados Plan de Ahorro"
-    return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
+        return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
+
+    df_ped["Estado_Limpio"] = df_ped["Estado"].apply(clasificar_estado)
+    return df_ped, avisos
+
 
 # ==============================================================================
 # ENCABEZADO GLOBAL Y PESTAÑAS
@@ -543,31 +551,3 @@ with tab_ped:
         st.divider()
 
         # ---------------- TABLA DE DETALLE DE PEDIDOS ----------------
-        st.subheader("📋 Detalle de Pedidos")
-        col_t1, col_t2 = st.columns([1, 2])
-        with col_t1:
-            solo_pendientes_pago = st.toggle("⏳ Ver solo Aceptados PPAA (Pendientes de pago)", value=False)
-        with col_t2:
-            canales_disp = sorted(df_ped_filtrado["Canal_Limpio"].unique().tolist())
-            canales_sel = st.multiselect("Filtrar por Canal de Venta:", canales_disp, key="ped_canal_tabla")
-
-        df_tabla_ped = df_ped_filtrado.copy()
-        if solo_pendientes_pago:
-            df_tabla_ped = df_tabla_ped[(df_tabla_ped["Es_Plan_Ahorro"]) & (df_tabla_ped["Estado_Limpio"] == "Aceptados Plan de Ahorro")]
-        if canales_sel:
-            df_tabla_ped = df_tabla_ped[df_tabla_ped["Canal_Limpio"].isin(canales_sel)]
-
-        cols_ped_deseadas = [
-            "Marca", "Canal_Limpio", "Estado_Limpio", "Fecha Aprobacion",
-            "cliente de planning", "Vendedor", "Modelo", "Chasis", "VIN", "Grupo", "Orden"
-        ]
-        cols_ped_finales = [c for c in cols_ped_deseadas if c in df_tabla_ped.columns]
-
-        df_tabla_ped = df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)
-        st.dataframe(df_tabla_ped[cols_ped_finales], use_container_width=True, hide_index=True)
-
-# ==============================================================================
-# PESTAÑA 3: PATENTAMIENTOS (PRÓXIMO PASO)
-# ==============================================================================
-with tab_pat:
-    st.info("🚧 Próximo paso: conectamos acá la hoja **Planning** (patentamientos realizados por mes, marca y canal) + las unidades con **VIN asignado en espera de arribo/papeles**.")
