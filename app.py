@@ -162,7 +162,7 @@ def cargar_pedidos():
             return "Documents Print"
         if "accept" in s or "aceptad" in s:
             return "Aceptados Plan de Ahorro"
-        return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
+    return str(val).strip() if pd.notna(val) and str(val).strip() != "" else "Sin Estado"
 
 # ==============================================================================
 # ENCABEZADO GLOBAL Y PESTAÑAS
