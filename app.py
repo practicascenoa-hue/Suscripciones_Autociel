@@ -242,11 +242,12 @@ def cargar_planning():
             if col_det else ""
         )
 
-        texto_operativo = pd.Series("", index=df_pl.index)
-        for c in [col_est, col_est_adm, col_ubi, col_det]:
+        # Solo Estado, Estado Administrativo y Ubicación determinan salida/baja (sin textos libres de Detalles)
+        texto_estado_ubi = pd.Series("", index=df_pl.index)
+        for c in [col_est, col_est_adm, col_ubi]:
             if c:
-                texto_operativo = texto_operativo + " " + df_pl[c].fillna("").astype(str)
-        df_pl["Texto_Operativo_Norm"] = texto_operativo.apply(normalizar_texto_clave)
+                texto_estado_ubi = texto_estado_ubi + " " + df_pl[c].fillna("").astype(str)
+        df_pl["Texto_Estado_Ubi_Norm"] = texto_estado_ubi.apply(normalizar_texto_clave)
 
         return df_pl, ""
     except Exception as e:
@@ -706,7 +707,7 @@ with tab_pat:
             df_planning_global["Fecha_Pat_Real"].isna() &
             (
                 (df_planning_global["Patente_Limpia"] != "") |
-                df_planning_global["Texto_Operativo_Norm"].str.contains("LISTO PARA ENTREGA|OK DOCUMENT", regex=True)
+                df_planning_global["Texto_Estado_Ubi_Norm"].str.contains("LISTO PARA ENTREGA|OK DOCUMENT", regex=True)
             )
         )
         df_inconsistencias = df_planning_global[cond_inconsistente].copy()
@@ -717,12 +718,16 @@ with tab_pat:
         df_pat["Mes"] = df_pat["Fecha_Pat_Real"].dt.month.astype(str).str.zfill(2)
         df_pat["Mes_Patentamiento"] = df_pat["Fecha_Pat_Real"].dt.strftime("%Y-%m")
 
+        # Salida real o baja: incluye EN REVENTA dentro del stock, excluye solo entregados o anulados/bajas
+        texto_salida_check = df_planning_global["Texto_Estado_Ubi_Norm"].str.replace(
+            r"\b(NO|SIN)\s+ENTREGAD\w*", "", regex=True
+        )
         ya_salio_o_baja = (
             df_planning_global["Tiene_HO"] |
-            df_planning_global["Texto_Operativo_Norm"].str.contains("ENTREGAD|REVENTA|ANULAD|BAJA", regex=True)
+            texto_salida_check.str.contains("ENTREGAD|ANULAD|BAJA", regex=True)
         )
 
-        # 2. Stock Físico de Patentados en Concesionaria
+        # 2. Stock Físico de Patentados en Concesionaria (incluye EN REVENTA)
         es_patentado_actual = (
             df_planning_global["Fecha_Pat_Real"].notna() |
             (df_planning_global["Patente_Limpia"] != "")
@@ -889,10 +894,14 @@ with tab_pat:
         if not df_stock_fisico.empty:
             sf_peu = len(df_stock_fisico[df_stock_fisico["Marca"] == "PEUGEOT"])
             sf_cit = len(df_stock_fisico[df_stock_fisico["Marca"] == "CITROËN"])
+            sf_rev = len(df_stock_fisico[df_stock_fisico["Texto_Estado_Ubi_Norm"].str.contains("REVENTA", na=False)])
 
-            col_sf1, col_sf2, col_sf3, col_sf4 = st.columns([1.2, 1.3, 1.3, 1.3])
+            col_sf1, col_sf2, col_sf3, col_sf4 = st.columns([1.4, 1.2, 1.2, 1.2])
             with col_sf1:
-                st.markdown(f"**Total:** {len(df_stock_fisico)} unidades\n\n🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**")
+                resumen_sf = f"**Total:** {len(df_stock_fisico)} unidades\n\n🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**"
+                if sf_rev > 0:
+                    resumen_sf += f" | 🏷️ En Reventa: **{sf_rev}**"
+                st.markdown(resumen_sf)
             with col_sf2:
                 sf_marca_sel = st.multiselect("Marca:", sorted(df_stock_fisico["Marca"].unique().tolist()), key="sf_marca")
             with col_sf3:
