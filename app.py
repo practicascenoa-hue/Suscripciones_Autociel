@@ -208,7 +208,6 @@ def cargar_status_unificado():
     else:
         df_st["Canal_Limpio"] = "Sin Especificar"
 
-    # Columna A / cliente de planning en Status (si está vacía, se asigna CIEL SA)
     col_cli_st = buscar_columna(df_st, ["cliente de planning", "Cliente"])
     if not col_cli_st and len(df_st.columns) > 0:
         col_cli_st = df_st.columns[0]
@@ -309,7 +308,6 @@ def cargar_stock_wg():
         if df_raw.empty:
             return pd.DataFrame(), ""
 
-        # Buscar la fila de encabezados que contiene VIN o Chasis
         fila_header = 0
         for idx in range(min(8, len(df_raw))):
             vals = [normalizar_texto_clave(v) for v in df_raw.iloc[idx].tolist()]
@@ -853,7 +851,6 @@ with tab_pat:
         df_sf_pat = df_planning_global[es_patentado_actual & (~df_planning_global["Ya_Salio_O_Baja"])].copy()
         chasis_patentados_planning = set(df_sf_pat["VIN_Limpio"][df_sf_pat["VIN_Limpio"] != ""])
 
-        # Mapa rápido de fechas de arribo desde STOCK WG para enriquecer filas de Planning
         arribo_por_vin_wg = {}
         if not df_stock_wg_global.empty:
             for _, r_wg in df_stock_wg_global.iterrows():
@@ -863,20 +860,21 @@ with tab_pat:
         for _, r in df_sf_pat.iterrows():
             vin_val = r["VIN_Limpio"] if r["VIN_Limpio"] != "" else (str(r["Chasis"]).strip() if "Chasis" in df_sf_pat.columns and pd.notna(r["Chasis"]) else "")
             filas_stock_unificado.append({
-                "Situación": "✅ Patentado (Sin entregar)",
-                "Marca": r["Marca"],
-                "Canal_Limpio": r["Canal_Limpio"],
-                "Patente": r["Patente_Limpia"],
-                "Fecha de Patentamiento": str(r["Fecha de Patentamiento"]).strip() if "Fecha de Patentamiento" in df_sf_pat.columns and pd.notna(r["Fecha de Patentamiento"]) else "",
-                "Fecha Arribo": arribo_por_vin_wg.get(r["VIN_Limpio"], ""),
+                "Situacion": "✅ Patentado (Sin entregar)",
+                "Marca": str(r["Marca"]).strip(),
+                "Canal": str(r["Canal_Limpio"]).strip(),
+                "Patente": str(r["Patente_Limpia"]).strip(),
+                "Fecha_Patentamiento": str(r["Fecha de Patentamiento"]).strip() if "Fecha de Patentamiento" in df_sf_pat.columns and pd.notna(r["Fecha de Patentamiento"]) else "",
+                "Fecha_Arribo": arribo_por_vin_wg.get(r["VIN_Limpio"], ""),
                 "Cliente": str(r["Cliente"]).strip() if "Cliente" in df_sf_pat.columns and pd.notna(r["Cliente"]) else "CIEL SA",
                 "Modelo": str(r["Modelo"]).strip() if "Modelo" in df_sf_pat.columns and pd.notna(r["Modelo"]) else "",
-                "VIN / Chasis": vin_val,
-                "Estado": r["Estado_Limpio_Fila"],
-                "Estado Administrativo": r["Estado_Adm_Limpio"],
-                "Ubicación": r["Ubicacion_Limpia"],
-                "Detalles": r["Detalles_Limpio"],
+                "VIN_Chasis": vin_val,
+                "Estado": str(r["Estado_Limpio_Fila"]).strip(),
+                "Estado_Administrativo": str(r["Estado_Adm_Limpio"]).strip(),
+                "Ubicacion": str(r["Ubicacion_Limpia"]).strip(),
+                "Detalles": str(r["Detalles_Limpio"]).strip(),
                 "Vendedor": str(r["Vendedor"]).strip() if "Vendedor" in df_sf_pat.columns and pd.notna(r["Vendedor"]) else "",
+                "_prioridad_sit": 1,
                 "_orden_fecha": r["Fecha_Pat_Real"] if pd.notna(r["Fecha_Pat_Real"]) else pd.Timestamp.min
             })
 
@@ -888,7 +886,6 @@ with tab_pat:
         )
         df_falta_planning = df_planning_global[sin_patentar_aun & tiene_identificador & (~df_planning_global["Ya_Salio_O_Baja"])].copy()
 
-    # Mapa rápido de filas en gestoría (Planning) para cruzar con unidades arribadas en STOCK WG
     planning_gestoria_por_vin = {}
     if not df_falta_planning.empty:
         for _, r_fp in df_falta_planning.iterrows():
@@ -903,7 +900,6 @@ with tab_pat:
 
         for _, r_wg in df_wg_activos.iterrows():
             vin_wg = r_wg["VIN_Limpio"]
-            # Si ya está incluido como patentado en Planning o Planning ya lo marcó como entregado/baja, no duplicar
             if vin_wg in chasis_patentados_planning or vin_wg in chasis_salidos_planning:
                 continue
 
@@ -913,6 +909,7 @@ with tab_pat:
             if en_gestoria:
                 r_pl = planning_gestoria_por_vin[vin_wg]
                 situacion_label = "⏳ Sin patentar (En Gestoría)"
+                prioridad_val = 2
                 marca_val = r_pl["Marca"] if r_pl["Marca"] != "SIN MARCA" else (r_wg["Marca_WG"] or info_st.get("Marca") or inferir_marca_por_vin(vin_wg))
                 canal_val = r_pl["Canal_Limpio"] if r_pl["Canal_Limpio"] != "Sin Especificar" else (info_st.get("Canal") or "Sin Especificar")
                 cli_pl = str(r_pl["Cliente"]).strip() if "Cliente" in df_falta_planning.columns and pd.notna(r_pl["Cliente"]) else ""
@@ -925,6 +922,7 @@ with tab_pat:
                 vend_val = str(r_pl["Vendedor"]).strip() if "Vendedor" in df_falta_planning.columns and pd.notna(r_pl["Vendedor"]) else ""
             else:
                 situacion_label = "📦 Sin patentar (Stock WG)"
+                prioridad_val = 3
                 marca_val = r_wg["Marca_WG"] if r_wg["Marca_WG"] in ["PEUGEOT", "CITROËN"] else (info_st.get("Marca") or inferir_marca_por_vin(vin_wg))
                 canal_val = info_st.get("Canal", "Sin Especificar")
                 cliente_val = info_st.get("Cliente", "CIEL SA")
@@ -936,20 +934,21 @@ with tab_pat:
                 vend_val = ""
 
             filas_stock_unificado.append({
-                "Situación": situacion_label,
-                "Marca": marca_val,
-                "Canal_Limpio": canal_val,
+                "Situacion": situacion_label,
+                "Marca": str(marca_val).strip(),
+                "Canal": str(canal_val).strip(),
                 "Patente": "",
-                "Fecha de Patentamiento": "",
-                "Fecha Arribo": r_wg["Fecha_Arribo_WG"],
-                "Cliente": cliente_val,
-                "Modelo": modelo_val,
-                "VIN / Chasis": vin_wg,
-                "Estado": estado_val,
-                "Estado Administrativo": est_adm_val,
-                "Ubicación": ubi_val,
-                "Detalles": det_val,
-                "Vendedor": vend_val,
+                "Fecha_Patentamiento": "",
+                "Fecha_Arribo": str(r_wg["Fecha_Arribo_WG"]).strip(),
+                "Cliente": str(cliente_val).strip(),
+                "Modelo": str(modelo_val).strip(),
+                "VIN_Chasis": str(vin_wg).strip(),
+                "Estado": str(estado_val).strip(),
+                "Estado_Administrativo": str(est_adm_val).strip(),
+                "Ubicacion": str(ubi_val).strip(),
+                "Detalles": str(det_val).strip(),
+                "Vendedor": str(vend_val).strip(),
+                "_prioridad_sit": prioridad_val,
                 "_orden_fecha": pd.Timestamp.min
             })
 
@@ -973,7 +972,6 @@ with tab_pat:
                 ~df_falta_status["Estado"].fillna("").astype(str).str.lower().str.contains("anulad|baja|renunci", regex=True)
             ]
 
-        # Excluir VINs que ya existen en Planning o ya arribaron a STOCK WG
         vins_excluir_status = chasis_todos_planning.union(vins_todos_stock_wg)
         if vins_excluir_status:
             df_falta_status = df_falta_status[~df_falta_status["VIN_Limpio"].isin(vins_excluir_status)]
@@ -1016,7 +1014,7 @@ with tab_pat:
             (df_objetivos_pat["Marca"].isin(marcas_pat))
         ]["Objetivo"].sum())
 
-    cant_sf_pat = len(df_stock_fisico[df_stock_fisico["Situación"].str.startswith("✅")]) if not df_stock_fisico.empty else 0
+    cant_sf_pat = len(df_stock_fisico[df_stock_fisico["_prioridad_sit"] == 1]) if not df_stock_fisico.empty else 0
     cant_sf_sin_pat = len(df_stock_fisico) - cant_sf_pat if not df_stock_fisico.empty else 0
     total_pendientes = len(df_falta_planning) + len(df_falta_status)
 
@@ -1041,7 +1039,7 @@ with tab_pat:
     if not df_inconsistencias.empty:
         with st.expander(f"⚠️ Control de carga: {len(df_inconsistencias)} fila(s) en Planning con patente o 'listo para entrega' sin fecha válida"):
             cols_inc = [c for c in ["Marca", "Cliente", "Patente", "Fecha de Patentamiento", "Estado Administrativo"] if c in df_inconsistencias.columns]
-            st.dataframe(df_inconsistencias[cols_inc], use_container_width=True, hide_index=True)
+            st.dataframe(df_inconsistencias[cols_inc].fillna("").astype(str), use_container_width=True, hide_index=True)
 
     # ---------------- GRÁFICOS COMPACTOS DE CUMPLIMIENTO ----------------
     if not df_pat_filtrado.empty:
@@ -1103,7 +1101,8 @@ with tab_pat:
                 "Cliente", "Modelo", "Chasis", "Vendedor", "Estado Administrativo", "Ubicación"
             ]
             cols_pat_finales = [c for c in cols_pat_deseadas if c in df_tabla_pat.columns]
-            st.dataframe(df_tabla_pat.sort_values(by="Fecha_Pat_Real", ascending=False)[cols_pat_finales], use_container_width=True, hide_index=True, height=380)
+            df_pat_render = df_tabla_pat.sort_values(by="Fecha_Pat_Real", ascending=False)[cols_pat_finales].reset_index(drop=True).fillna("").astype(str)
+            st.dataframe(df_pat_render, use_container_width=True, hide_index=True, height=380)
         else:
             st.info("No hay unidades patentadas para el período seleccionado.")
 
@@ -1117,33 +1116,51 @@ with tab_pat:
             with col_sf0:
                 st.markdown(f"**Total:** {len(df_stock_fisico)} unidades\n\n🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**")
             with col_sf1:
-                sf_sit_sel = st.multiselect("Situación:", sorted(df_stock_fisico["Situación"].unique().tolist()), key="sf_sit")
+                sf_sit_sel = st.multiselect("Situación:", sorted(df_stock_fisico["Situacion"].unique().tolist()), key="sf_sit")
             with col_sf2:
                 sf_marca_sel = st.multiselect("Marca:", sorted(df_stock_fisico["Marca"].unique().tolist()), key="sf_marca")
             with col_sf3:
-                sf_canal_sel = st.multiselect("Canal:", sorted(df_stock_fisico["Canal_Limpio"].unique().tolist()), key="sf_canal")
+                sf_canal_sel = st.multiselect("Canal:", sorted(df_stock_fisico["Canal"].unique().tolist()), key="sf_canal")
             with col_sf4:
-                sf_ubi_sel = st.multiselect("Ubicación:", sorted(df_stock_fisico["Ubicación"].unique().tolist()), key="sf_ubi")
+                sf_ubi_sel = st.multiselect("Ubicación:", sorted(df_stock_fisico["Ubicacion"].unique().tolist()), key="sf_ubi")
 
             df_sf_tabla = df_stock_fisico.copy()
             if sf_sit_sel:
-                df_sf_tabla = df_sf_tabla[df_sf_tabla["Situación"].isin(sf_sit_sel)]
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Situacion"].isin(sf_sit_sel)]
             if sf_marca_sel:
                 df_sf_tabla = df_sf_tabla[df_sf_tabla["Marca"].isin(sf_marca_sel)]
             if sf_canal_sel:
-                df_sf_tabla = df_sf_tabla[df_sf_tabla["Canal_Limpio"].isin(sf_canal_sel)]
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Canal"].isin(sf_canal_sel)]
             if sf_ubi_sel:
-                df_sf_tabla = df_sf_tabla[df_sf_tabla["Ubicación"].isin(sf_ubi_sel)]
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Ubicacion"].isin(sf_ubi_sel)]
+
+            df_sf_tabla = df_sf_tabla.sort_values(
+                by=["_prioridad_sit", "_orden_fecha"], ascending=[True, False]
+            ).reset_index(drop=True)
 
             cols_sf_mostrar = [
-                "Situación", "Marca", "Canal_Limpio", "Patente", "Fecha de Patentamiento",
-                "Fecha Arribo", "Cliente", "Modelo", "VIN / Chasis",
-                "Estado", "Estado Administrativo", "Ubicación", "Detalles", "Vendedor"
+                "Situacion", "Marca", "Canal", "Patente", "Fecha_Patentamiento",
+                "Fecha_Arribo", "Cliente", "Modelo", "VIN_Chasis",
+                "Estado", "Estado_Administrativo", "Ubicacion", "Detalles", "Vendedor"
             ]
             cols_sf_finales = [c for c in cols_sf_mostrar if c in df_sf_tabla.columns]
+            if not cols_sf_finales:
+                cols_sf_finales = [c for c in df_sf_tabla.columns if not c.startswith("_")]
+
+            df_sf_render = df_sf_tabla[cols_sf_finales].fillna("").astype(str)
             st.dataframe(
-                df_sf_tabla.sort_values(by=["Situación", "_orden_fecha"], ascending=[True, False])[cols_sf_finales],
-                use_container_width=True, hide_index=True, height=380
+                df_sf_render,
+                use_container_width=True,
+                hide_index=True,
+                height=380,
+                column_config={
+                    "Situacion": st.column_config.TextColumn("Situación"),
+                    "Fecha_Patentamiento": st.column_config.TextColumn("Fecha de Patentamiento"),
+                    "Fecha_Arribo": st.column_config.TextColumn("Fecha Arribo"),
+                    "VIN_Chasis": st.column_config.TextColumn("VIN / Chasis"),
+                    "Estado_Administrativo": st.column_config.TextColumn("Estado Administrativo"),
+                    "Ubicacion": st.column_config.TextColumn("Ubicación"),
+                }
             )
         else:
             st.success("✅ No hay unidades físicas pendientes de entrega en la concesionaria.")
@@ -1174,7 +1191,8 @@ with tab_pat:
                 "Estado", "Estado Administrativo", "Ubicación", col_det_fp, "Vendedor"
             ]
             cols_fp_finales = [c for c in cols_fp_deseadas if c and c in df_fp_tabla.columns]
-            st.dataframe(df_fp_tabla[cols_fp_finales], use_container_width=True, hide_index=True, height=380)
+            df_fp_render = df_fp_tabla[cols_fp_finales].reset_index(drop=True).fillna("").astype(str)
+            st.dataframe(df_fp_render, use_container_width=True, hide_index=True, height=380)
         else:
             st.success("✅ No hay unidades pendientes de patentar dentro de la hoja Planning.")
 
@@ -1204,9 +1222,7 @@ with tab_pat:
                 "Fecha Asignacion", "Fecha Factura", "Fecha Despacho"
             ]
             cols_fs_finales = [c for c in cols_fs_deseadas if c in df_fs_tabla.columns]
-            st.dataframe(
-                df_fs_tabla[cols_fs_finales].rename(columns={"Cliente_Status_Limpio": "Cliente"}),
-                use_container_width=True, hide_index=True, height=380
-            )
+            df_fs_render = df_fs_tabla[cols_fs_finales].rename(columns={"Cliente_Status_Limpio": "Cliente"}).reset_index(drop=True).fillna("").astype(str)
+            st.dataframe(df_fs_render, use_container_width=True, hide_index=True, height=380)
         else:
             st.success("✅ No hay unidades con VIN en Status pendientes de ingresar a Planning o Stock.")
