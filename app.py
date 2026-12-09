@@ -1115,3 +1115,98 @@ with tab_pat:
 
             col_sf0, col_sf1, col_sf2, col_sf3, col_sf4 = st.columns([1.2, 1.3, 1.1, 1.2, 1.2])
             with col_sf0:
+                st.markdown(f"**Total:** {len(df_stock_fisico)} unidades\n\n🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**")
+            with col_sf1:
+                sf_sit_sel = st.multiselect("Situación:", sorted(df_stock_fisico["Situación"].unique().tolist()), key="sf_sit")
+            with col_sf2:
+                sf_marca_sel = st.multiselect("Marca:", sorted(df_stock_fisico["Marca"].unique().tolist()), key="sf_marca")
+            with col_sf3:
+                sf_canal_sel = st.multiselect("Canal:", sorted(df_stock_fisico["Canal_Limpio"].unique().tolist()), key="sf_canal")
+            with col_sf4:
+                sf_ubi_sel = st.multiselect("Ubicación:", sorted(df_stock_fisico["Ubicación"].unique().tolist()), key="sf_ubi")
+
+            df_sf_tabla = df_stock_fisico.copy()
+            if sf_sit_sel:
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Situación"].isin(sf_sit_sel)]
+            if sf_marca_sel:
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Marca"].isin(sf_marca_sel)]
+            if sf_canal_sel:
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Canal_Limpio"].isin(sf_canal_sel)]
+            if sf_ubi_sel:
+                df_sf_tabla = df_sf_tabla[df_sf_tabla["Ubicación"].isin(sf_ubi_sel)]
+
+            cols_sf_mostrar = [
+                "Situación", "Marca", "Canal_Limpio", "Patente", "Fecha de Patentamiento",
+                "Fecha Arribo", "Cliente", "Modelo", "VIN / Chasis",
+                "Estado", "Estado Administrativo", "Ubicación", "Detalles", "Vendedor"
+            ]
+            cols_sf_finales = [c for c in cols_sf_mostrar if c in df_sf_tabla.columns]
+            st.dataframe(
+                df_sf_tabla.sort_values(by=["Situación", "_orden_fecha"], ascending=[True, False])[cols_sf_finales],
+                use_container_width=True, hide_index=True, height=380
+            )
+        else:
+            st.success("✅ No hay unidades físicas pendientes de entrega en la concesionaria.")
+
+    # ---------------- SUB-PESTAÑA 3: PENDIENTES EN PLANNING (GESTORÍA) ----------------
+    with sub_plan:
+        if not df_falta_planning.empty:
+            fp_peu = len(df_falta_planning[df_falta_planning["Marca"] == "PEUGEOT"])
+            fp_cit = len(df_falta_planning[df_falta_planning["Marca"] == "CITROËN"])
+
+            col_fp1, col_fp2, col_fp3 = st.columns([1.2, 1.5, 1.5])
+            with col_fp1:
+                st.markdown(f"**En Planning:** {len(df_falta_planning)} unidades\n\n🔵 Peugeot: **{fp_peu}** | 🔴 Citroën: **{fp_cit}**")
+            with col_fp2:
+                fp_marca_sel = st.multiselect("Marca:", sorted(df_falta_planning["Marca"].unique().tolist()), key="fp_marca")
+            with col_fp3:
+                fp_canal_sel = st.multiselect("Canal:", sorted(df_falta_planning["Canal_Limpio"].unique().tolist()), key="fp_canal")
+
+            df_fp_tabla = df_falta_planning.copy()
+            if fp_marca_sel:
+                df_fp_tabla = df_fp_tabla[df_fp_tabla["Marca"].isin(fp_marca_sel)]
+            if fp_canal_sel:
+                df_fp_tabla = df_fp_tabla[df_fp_tabla["Canal_Limpio"].isin(fp_canal_sel)]
+
+            col_det_fp = buscar_columna(df_fp_tabla, ["Detalles del vehiculo", "Detalles del vehículo", "Detalle del vehiculo"])
+            cols_fp_deseadas = [
+                "Marca", "Canal_Limpio", "Cliente", "Modelo", "Chasis",
+                "Estado", "Estado Administrativo", "Ubicación", col_det_fp, "Vendedor"
+            ]
+            cols_fp_finales = [c for c in cols_fp_deseadas if c and c in df_fp_tabla.columns]
+            st.dataframe(df_fp_tabla[cols_fp_finales], use_container_width=True, hide_index=True, height=380)
+        else:
+            st.success("✅ No hay unidades pendientes de patentar dentro de la hoja Planning.")
+
+    # ---------------- SUB-PESTAÑA 4: PENDIENTES EN STATUS (CON VIN) ----------------
+    with sub_stat:
+        if not df_falta_status.empty:
+            fs_peu = len(df_falta_status[df_falta_status["Marca"] == "PEUGEOT"])
+            fs_cit = len(df_falta_status[df_falta_status["Marca"] == "CITROËN"])
+
+            col_fs1, col_fs2, col_fs3 = st.columns([1.2, 1.5, 1.5])
+            with col_fs1:
+                st.markdown(f"**En Status:** {len(df_falta_status)} unidades\n\n🔵 Peugeot: **{fs_peu}** | 🔴 Citroën: **{fs_cit}**")
+            with col_fs2:
+                fs_marca_sel = st.multiselect("Marca:", sorted(df_falta_status["Marca"].unique().tolist()), key="fs_marca")
+            with col_fs3:
+                fs_canal_sel = st.multiselect("Canal:", sorted(df_falta_status["Canal_Limpio"].unique().tolist()), key="fs_canal")
+
+            df_fs_tabla = df_falta_status.copy()
+            if fs_marca_sel:
+                df_fs_tabla = df_fs_tabla[df_fs_tabla["Marca"].isin(fs_marca_sel)]
+            if fs_canal_sel:
+                df_fs_tabla = df_fs_tabla[df_fs_tabla["Canal_Limpio"].isin(fs_canal_sel)]
+
+            cols_fs_deseadas = [
+                "Marca", "Canal_Limpio", "Estado_Limpio", "VIN",
+                "Cliente_Status_Limpio", "Modelo", "Color",
+                "Fecha Asignacion", "Fecha Factura", "Fecha Despacho"
+            ]
+            cols_fs_finales = [c for c in cols_fs_deseadas if c in df_fs_tabla.columns]
+            st.dataframe(
+                df_fs_tabla[cols_fs_finales].rename(columns={"Cliente_Status_Limpio": "Cliente"}),
+                use_container_width=True, hide_index=True, height=380
+            )
+        else:
+            st.success("✅ No hay unidades con VIN en Status pendientes de ingresar a Planning o Stock.")
