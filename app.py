@@ -772,7 +772,7 @@ with tab_ped:
         st.dataframe(df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)[cols_ped_finales], use_container_width=True, hide_index=True)
 
 # ==============================================================================
-# PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (VISTA COMPACTA CON SUB-PESTAÑAS)
+# PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (VISTA COMPACTA CON SELECTOR HORIZONTAL)
 # ==============================================================================
 with tab_pat:
     if error_planning:
@@ -1076,18 +1076,28 @@ with tab_pat:
                 )
                 st.plotly_chart(fig_pat_canal, use_container_width=True)
 
-    # ==========================================================================
-    # SUB-PESTAÑAS INFERIORES (DETALLE, STOCK FÍSICO UNIFICADO Y PENDIENTES)
-    # ==========================================================================
-    sub_pat, sub_stock, sub_plan, sub_stat = st.tabs([
-        f"📋 Detalle Patentados ({len(df_pat_filtrado)})",
-        f"🏢 Stock Físico ({len(df_stock_fisico)})",
-        f"⏳ En Gestoría — Planning ({len(df_falta_planning)})",
-        f"🏭 Previos — Status ({len(df_falta_status)})"
-    ])
+    st.divider()
 
-    # ---------------- SUB-PESTAÑA 1: DETALLE PATENTADOS ----------------
-    with sub_pat:
+    # ==========================================================================
+    # SELECTOR HORIZONTAL DE DETALLE (EVITA ANIDAR st.tabs)
+    # ==========================================================================
+    etiquetas_vista_pat = {
+        "detalle": f"📋 Detalle Patentados ({len(df_pat_filtrado)})",
+        "stock": f"🏢 Stock Físico ({len(df_stock_fisico)})",
+        "planning": f"⏳ En Gestoría — Planning ({len(df_falta_planning)})",
+        "status": f"🏭 Previos — Status ({len(df_falta_status)})",
+    }
+    vista_pat = st.radio(
+        "Seleccionar vista:",
+        options=["detalle", "stock", "planning", "status"],
+        format_func=lambda k: etiquetas_vista_pat[k],
+        horizontal=True,
+        label_visibility="collapsed",
+        key="pat_vista_detalle"
+    )
+
+    # ---------------- VISTA 1: DETALLE PATENTADOS ----------------
+    if vista_pat == "detalle":
         if not df_pat_filtrado.empty:
             canales_pat_disp = sorted(df_pat_filtrado["Canal_Limpio"].unique().tolist())
             canales_pat_sel = st.multiselect("Filtrar por Canal de Venta:", canales_pat_disp, key="pat_canal_tabla")
@@ -1106,8 +1116,8 @@ with tab_pat:
         else:
             st.info("No hay unidades patentadas para el período seleccionado.")
 
-    # ---------------- SUB-PESTAÑA 2: STOCK FÍSICO UNIFICADO (PLANNING + STOCK WG) ----------------
-    with sub_stock:
+    # ---------------- VISTA 2: STOCK FÍSICO UNIFICADO (PLANNING + STOCK WG) ----------------
+    elif vista_pat == "stock":
         if not df_stock_fisico.empty:
             sf_peu = len(df_stock_fisico[df_stock_fisico["Marca"] == "PEUGEOT"])
             sf_cit = len(df_stock_fisico[df_stock_fisico["Marca"] == "CITROËN"])
@@ -1144,10 +1154,8 @@ with tab_pat:
                 "Estado", "Estado_Administrativo", "Ubicacion", "Detalles", "Vendedor"
             ]
             cols_sf_finales = [c for c in cols_sf_mostrar if c in df_sf_tabla.columns]
-            if not cols_sf_finales:
-                cols_sf_finales = [c for c in df_sf_tabla.columns if not c.startswith("_")]
-
             df_sf_render = df_sf_tabla[cols_sf_finales].fillna("").astype(str)
+
             st.dataframe(
                 df_sf_render,
                 use_container_width=True,
@@ -1165,8 +1173,8 @@ with tab_pat:
         else:
             st.success("✅ No hay unidades físicas pendientes de entrega en la concesionaria.")
 
-    # ---------------- SUB-PESTAÑA 3: PENDIENTES EN PLANNING (GESTORÍA) ----------------
-    with sub_plan:
+    # ---------------- VISTA 3: PENDIENTES EN PLANNING (GESTORÍA) ----------------
+    elif vista_pat == "planning":
         if not df_falta_planning.empty:
             fp_peu = len(df_falta_planning[df_falta_planning["Marca"] == "PEUGEOT"])
             fp_cit = len(df_falta_planning[df_falta_planning["Marca"] == "CITROËN"])
@@ -1196,8 +1204,8 @@ with tab_pat:
         else:
             st.success("✅ No hay unidades pendientes de patentar dentro de la hoja Planning.")
 
-    # ---------------- SUB-PESTAÑA 4: PENDIENTES EN STATUS (CON VIN) ----------------
-    with sub_stat:
+    # ---------------- VISTA 4: PENDIENTES EN STATUS (CON VIN) ----------------
+    elif vista_pat == "status":
         if not df_falta_status.empty:
             fs_peu = len(df_falta_status[df_falta_status["Marca"] == "PEUGEOT"])
             fs_cit = len(df_falta_status[df_falta_status["Marca"] == "CITROËN"])
