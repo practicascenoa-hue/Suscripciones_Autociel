@@ -102,13 +102,7 @@ def normalizar_canal(serie):
     return s.apply(lambda x: reemplazos.get(x.lower(), x if x != "" else "Sin Especificar"))
 
 
-def evaluar_salida_o_baja(df, col_ho, cols_estado_ubi):
-    if col_ho and col_ho in df.columns:
-        ho_s = df[col_ho].fillna("").astype(str).str.lower().str.strip()
-        tiene_ho = ~ho_s.isin(["", "nan", "none", "0", "-", "pendiente"])
-    else:
-        tiene_ho = pd.Series(False, index=df.index)
-
+def evaluar_salida_o_baja(df, cols_estado_ubi):
     texto_comb = pd.Series("", index=df.index)
     for c in cols_estado_ubi:
         if c and c in df.columns:
@@ -118,7 +112,7 @@ def evaluar_salida_o_baja(df, col_ho, cols_estado_ubi):
     texto_limpio = texto_norm.str.replace(r"\b(NO|SIN)\s+ENTREGAD\w*", "", regex=True)
     salio_texto = texto_limpio.str.contains("ENTREGAD|ANULAD|BAJA", regex=True)
 
-    return tiene_ho | salio_texto, texto_norm
+    return salio_texto, texto_norm
 
 
 def filtrar_busqueda_texto(df, texto_busqueda, columnas):
@@ -355,9 +349,13 @@ def cargar_planning():
         else:
             df_pl["VIN_Limpio"] = ""
 
-        col_ho = buscar_columna(df_pl, ["FECHA DE H.O.", "Fecha de Hand over", "Fecha Hand Over", "Fecha Entrega"])
         col_est = buscar_columna(df_pl, ["Estado"])
         col_est_adm = buscar_columna(df_pl, ["Estado Administrativo"])
+        col_est_may = buscar_columna(df_pl, [
+            "Estado de Unidad por Administración/Mayorista",
+            "Estado de Unidad por Administracion/Mayorista",
+            "Estado de Unidad por Administración / Mayorista"
+        ])
         col_ubi = buscar_columna(df_pl, ["Ubicación", "Ubicacion"])
         col_det = buscar_columna(df_pl, ["Detalles del vehiculo", "Detalles del vehículo", "Detalle del vehiculo"])
 
@@ -378,7 +376,8 @@ def cargar_planning():
             if col_det else ""
         )
 
-        salio, texto_norm = evaluar_salida_o_baja(df_pl, col_ho, [col_est, col_est_adm, col_ubi])
+        # No se usa FECHA DE H.O. para excluir: solo salida/baja real en Estado, Ubicación o Columna AB
+        salio, texto_norm = evaluar_salida_o_baja(df_pl, [col_est, col_est_adm, col_est_may, col_ubi])
         df_pl["Ya_Salio_O_Baja"] = salio
         df_pl["Texto_Estado_Ubi_Norm"] = texto_norm
 
@@ -433,11 +432,17 @@ def cargar_stock_wg():
         col_est = buscar_columna(df_wg, ["Estado", "Situacion", "Situación"])
         df_wg["Estado_WG"] = df_wg[col_est].fillna("").astype(str).str.strip() if col_est else ""
 
-        col_det = buscar_columna(df_wg, ["Detalles del vehiculo", "Detalles del vehículo", "Detalle del vehiculo", "Observaciones", "Novedades"])
+        col_det = buscar_columna(df_wg, [
+            "Detalle del Estado y fecha de disponibilidad de unidad",
+            "Detalles del vehiculo",
+            "Detalles del vehículo",
+            "Detalle del vehiculo",
+            "Observaciones",
+            "Novedades"
+        ])
         df_wg["Detalles_WG"] = df_wg[col_det].fillna("").astype(str).str.strip() if col_det else ""
 
-        col_ho = buscar_columna(df_wg, ["FECHA DE H.O.", "Fecha de Hand over", "Fecha Hand Over", "Fecha Entrega"])
-        salio, _ = evaluar_salida_o_baja(df_wg, col_ho, [col_est, col_ubi])
+        salio, _ = evaluar_salida_o_baja(df_wg, [col_est, col_ubi])
         df_wg["Ya_Salio_O_Baja"] = salio
 
         return df_wg, ""
@@ -991,7 +996,6 @@ with tab_pat:
             if vin_fp != "":
                 planning_gestoria_por_vin[vin_fp] = r_fp
 
-            # Si los papeles ya entraron a Planning pero el auto NO arribó físicamente a STOCK WG -> va a Previos / En Tránsito
             if vin_fp == "" or vin_fp not in vins_activos_stock_wg:
                 filas_previos_unificado.append({
                     "Etapa": "📄 Papeles en Gestoría (Sin arribo)",
