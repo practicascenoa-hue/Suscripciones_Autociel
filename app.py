@@ -180,6 +180,8 @@ def mostrar_ficha_unidad(fila):
     pat = str(fila.get("Patente", "")).strip()
     arribo = str(fila.get("Fecha_Arribo", "")).strip()
     fecha_pat = str(fila.get("Fecha_Patentamiento", "")).strip()
+    fecha_conf = str(fila.get("Fecha_Confirmacion_Entrega", "")).strip()
+    estado_conf = str(fila.get("Estado_Entrega_Conf", "")).strip()
     dias_txt = str(fila.get("Dias_Stock", "")).strip()
     est_adm = normalizar_texto_clave(fila.get("Estado_Administrativo", ""))
     est_fis = normalizar_texto_clave(fila.get("Estado", ""))
@@ -187,14 +189,14 @@ def mostrar_ficha_unidad(fila):
     paso_arribo = arribo != "" or ("SIN ARRIBO" not in normalizar_texto_clave(sit))
     paso_gestoria = ("GESTORIA" in normalizar_texto_clave(sit)) or ("PATENTADO" in normalizar_texto_clave(sit))
     paso_patentado = (pat != "") or (fecha_pat != "") or ("PATENTADO" in normalizar_texto_clave(sit))
-    paso_listo = ("LISTO PARA ENTREGA" in est_adm) or ("CON PRE ENTREGA" in est_fis)
+    paso_listo = (fecha_conf != "") or ("LISTO PARA ENTREGA" in est_adm) or ("CON PRE ENTREGA" in est_fis)
 
     etapas = [
         ("1. Asignado", True),
         ("2. En Concesionaria", paso_arribo),
         ("3. En Gestoría", paso_gestoria),
         ("4. Patentado", paso_patentado),
-        ("5. Listo Entrega", paso_listo),
+        ("5. Entrega Confirmada", paso_listo),
     ]
     linea_tiempo = "  ➔  ".join([f"✅ **{nombre}**" if ok else f"⬜ {nombre}" for nombre, ok in etapas])
 
@@ -212,12 +214,16 @@ def mostrar_ficha_unidad(fila):
         d1.markdown(f"**Patente:** `{pat if pat else 'Pendiente'}`\n\n**Fecha Pat.:** {fecha_pat if fecha_pat else '-'}")
         d2.markdown(f"**VIN / Chasis:** `{fila.get('VIN_Chasis', '-')}`\n\n**Fecha Arribo:** {arribo if arribo else '-'}")
         d3.markdown(f"**Ubicación:** {fila.get('Ubicacion', '-')}\n\n**Estado Físico:** {fila.get('Estado', '-') or '-'}")
-        d4.markdown(f"**Canal:** {fila.get('Canal', '-')}\n\n**Vendedor:** {fila.get('Vendedor', '-') or '-'}")
+        d4.markdown(f"**Canal:** {fila.get('Canal', '-')}\n\n**Entrega Conf.:** {fecha_conf if fecha_conf else 'Pendiente'}")
 
         det_txt = str(fila.get("Detalles", "")).strip()
         adm_txt = str(fila.get("Estado_Administrativo", "")).strip()
-        if adm_txt or det_txt:
-            st.caption(f"📋 **Estado Adm.:** {adm_txt or '-'}   |   📝 **Detalles:** {det_txt or 'Sin observaciones'}")
+        if adm_txt or det_txt or estado_conf:
+            st.caption(
+                f"📅 **Seguimiento Entrega:** {estado_conf or '-'}   |   "
+                f"📋 **Estado Adm.:** {adm_txt or '-'}   |   "
+                f"📝 **Detalles:** {det_txt or 'Sin observaciones'}"
+            )
 
 
 @st.cache_data(ttl=60)
@@ -354,6 +360,19 @@ def cargar_planning():
             df_pl["Fecha_Pat_Real"] = parsear_fecha_es(df_pl["Fecha de Patentamiento"])
         else:
             df_pl["Fecha_Pat_Real"] = pd.NaT
+
+        col_conf_ent = buscar_columna(df_pl, [
+            "Fecha de confirmacion de entrega",
+            "Fecha de confirmación de entrega",
+            "Fecha confirmacion de entrega",
+            "Fecha confirmación entrega"
+        ])
+        if col_conf_ent:
+            df_pl["Fecha_Conf_Entrega_Txt"] = df_pl[col_conf_ent].fillna("").astype(str).str.strip()
+            df_pl["Fecha_Conf_Entrega_Real"] = parsear_fecha_es(df_pl[col_conf_ent])
+        else:
+            df_pl["Fecha_Conf_Entrega_Txt"] = ""
+            df_pl["Fecha_Conf_Entrega_Real"] = pd.NaT
 
         if "Patente" in df_pl.columns:
             pat_s = df_pl["Patente"].fillna("").astype(str).str.upper().str.strip()
@@ -989,6 +1008,34 @@ with tab_pat:
             anio_ing = str(int(fecha_ref_dt.year)) if pd.notna(fecha_ref_dt) else "Sin fecha"
             dias_stock = str(max(0, int((hoy_ts - fecha_ref_dt).days))) if pd.notna(fecha_ref_dt) else ""
 
+            # Seguimiento de Fecha de Confirmación de Entrega (solo aplica a patentados en stock)
+            fecha_conf_dt = r.get("Fecha_Conf_Entrega_Real", pd.NaT)
+            fecha_conf_txt = str(r.get("Fecha_Conf_Entrega_Txt", "")).strip()
+            if pd.notna(fecha_conf_dt):
+                fecha_conf_mostrar = fecha_conf_dt.strftime("%d/%m/%Y")
+                if not sin_arribo_wg:
+                    if fecha_conf_dt < hoy_ts:
+                        dias_venc = int((hoy_ts - fecha_conf_dt).days)
+                        estado_conf_entrega = f"🚨 Vencida ({dias_venc}d)"
+                        codigo_conf_entrega = "vencida"
+                    elif fecha_conf_dt == hoy_ts:
+                        estado_conf_entrega = "📅 Confirmada (Hoy)"
+                        codigo_conf_entrega = "confirmada"
+                    else:
+                        estado_conf_entrega = "📅 Confirmada"
+                        codigo_conf_entrega = "confirmada"
+                else:
+                    estado_conf_entrega = "🚚 Confirmada (Sin arribo)"
+                    codigo_conf_entrega = "confirmada"
+            else:
+                fecha_conf_mostrar = fecha_conf_txt if fecha_conf_txt not in ["", "nan", "None"] else ""
+                if not sin_arribo_wg:
+                    estado_conf_entrega = "⏳ Pendiente confirmar"
+                    codigo_conf_entrega = "sin_confirmar"
+                else:
+                    estado_conf_entrega = ""
+                    codigo_conf_entrega = "no_aplica"
+
             filas_stock_unificado.append({
                 "Situacion": sit_pat,
                 "Anio_Ingreso": anio_ing,
@@ -997,6 +1044,10 @@ with tab_pat:
                 "Canal": str(r["Canal_Limpio"]).strip(),
                 "Patente": str(r["Patente_Limpia"]).strip(),
                 "Fecha_Patentamiento": str(r["Fecha de Patentamiento"]).strip() if "Fecha de Patentamiento" in df_sf_pat.columns and pd.notna(r["Fecha de Patentamiento"]) else "",
+                "Fecha_Confirmacion_Entrega": fecha_conf_mostrar,
+                "Estado_Entrega_Conf": estado_conf_entrega,
+                "_codigo_conf_entrega": codigo_conf_entrega,
+                "_es_entrega_hoy": bool(pd.notna(fecha_conf_dt) and fecha_conf_dt == hoy_ts and not sin_arribo_wg),
                 "Fecha_Arribo": arribo_str,
                 "Cliente": str(r["Cliente"]).strip() if "Cliente" in df_sf_pat.columns and pd.notna(r["Cliente"]) else "CIEL SA",
                 "Modelo": str(r["Modelo"]).strip() if "Modelo" in df_sf_pat.columns and pd.notna(r["Modelo"]) else "",
@@ -1091,6 +1142,10 @@ with tab_pat:
                 "Canal": str(canal_val).strip(),
                 "Patente": "",
                 "Fecha_Patentamiento": "",
+                "Fecha_Confirmacion_Entrega": "",
+                "Estado_Entrega_Conf": "",
+                "_codigo_conf_entrega": "no_aplica",
+                "_es_entrega_hoy": False,
                 "Fecha_Arribo": arribo_str,
                 "Cliente": str(cliente_val).strip(),
                 "Modelo": str(modelo_val).strip(),
@@ -1298,6 +1353,39 @@ with tab_pat:
 
             st.markdown(f"**Total en Concesionaria:** {len(df_stock_fisico)} unidades  —  🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**")
 
+            # Avisos de confirmación de entrega sobre patentados en stock físico
+            df_pat_stock = df_stock_fisico[df_stock_fisico["_prioridad_sit"] == 1]
+            cant_vencidas = len(df_pat_stock[df_pat_stock["_codigo_conf_entrega"] == "vencida"])
+            cant_confirmadas = len(df_pat_stock[df_pat_stock["_codigo_conf_entrega"] == "confirmada"])
+            cant_hoy = len(df_pat_stock[df_pat_stock["_es_entrega_hoy"]])
+            cant_sin_conf = len(df_pat_stock[df_pat_stock["_codigo_conf_entrega"] == "sin_confirmar"])
+
+            if len(df_pat_stock) > 0:
+                detalle_hoy = f" ({cant_hoy} para hoy)" if cant_hoy > 0 else ""
+                st.info(
+                    f"📅 **Entregas de patentados en stock ({len(df_pat_stock)}):** "
+                    f"**{cant_confirmadas}** con fecha confirmada{detalle_hoy}  |  "
+                    f"**{cant_sin_conf}** pendientes de confirmar fecha."
+                )
+                if cant_vencidas > 0:
+                    st.error(
+                        f"🚨 **Atención — Entregas vencidas en stock:** Hay **{cant_vencidas}** unidad(es) patentada(s) "
+                        f"cuya fecha de confirmación de entrega ya pasó y todavía siguen figurando en stock."
+                    )
+
+            filtro_rapido_ent = st.radio(
+                "Filtro rápido de entrega (patentados en stock):",
+                options=["todos", "vencida", "confirmada", "sin_confirmar"],
+                format_func=lambda k: {
+                    "todos": f"Todos ({len(df_stock_fisico)})",
+                    "vencida": f"🚨 Fecha vencida ({cant_vencidas})",
+                    "confirmada": f"📅 Entrega confirmada ({cant_confirmadas})",
+                    "sin_confirmar": f"⏳ Pendiente confirmar ({cant_sin_conf})"
+                }[k],
+                horizontal=True,
+                key="sf_filtro_entrega"
+            )
+
             col_sf0, col_sf1, col_sf2, col_sf3, col_sf4, col_sf5 = st.columns([1.3, 0.9, 1.2, 0.9, 1.0, 1.0])
             with col_sf0:
                 busq_sf = st.text_input("🔎 Buscar Cliente, Patente o VIN:", placeholder="Ej: Quispe, AI681...", key="busq_sf")
@@ -1314,6 +1402,8 @@ with tab_pat:
                 sf_ubi_sel = st.multiselect("Ubicación:", sorted(df_stock_fisico["Ubicacion"].unique().tolist()), key="sf_ubi")
 
             df_sf_base = df_stock_fisico.copy()
+            if filtro_rapido_ent != "todos":
+                df_sf_base = df_sf_base[df_sf_base["_codigo_conf_entrega"] == filtro_rapido_ent]
             if sf_anio_sel:
                 df_sf_base = df_sf_base[df_sf_base["Anio_Ingreso"].isin(sf_anio_sel)]
             if sf_sit_sel:
@@ -1365,7 +1455,8 @@ with tab_pat:
                     st.caption("💡 Tocá una barra del gráfico para filtrar la lista, o seleccioná una fila para ver su ficha completa.")
 
                 cols_sf_mostrar = [
-                    "Situacion", "Anio_Ingreso", "Dias_Stock", "Marca", "Canal", "Patente",
+                    "Situacion", "Estado_Entrega_Conf", "Fecha_Confirmacion_Entrega",
+                    "Anio_Ingreso", "Dias_Stock", "Marca", "Canal", "Patente",
                     "Fecha_Patentamiento", "Fecha_Arribo", "Cliente", "Modelo", "VIN_Chasis",
                     "Estado", "Estado_Administrativo", "Ubicacion", "Detalles", "Vendedor"
                 ]
@@ -1382,97 +1473,11 @@ with tab_pat:
                     key="tabla_sf_interactiva",
                     column_config={
                         "Situacion": st.column_config.TextColumn("Situación"),
+                        "Estado_Entrega_Conf": st.column_config.TextColumn("Estado Entrega"),
+                        "Fecha_Confirmacion_Entrega": st.column_config.TextColumn("Fecha Conf. Entrega"),
                         "Anio_Ingreso": st.column_config.TextColumn("Año"),
                         "Dias_Stock": st.column_config.TextColumn("Días Stock"),
                         "Fecha_Patentamiento": st.column_config.TextColumn("Fecha Pat."),
                         "Fecha_Arribo": st.column_config.TextColumn("Arribo"),
                         "VIN_Chasis": st.column_config.TextColumn("VIN / Chasis"),
-                        "Estado_Administrativo": st.column_config.TextColumn("Estado Adm."),
-                        "Ubicacion": st.column_config.TextColumn("Ubicación"),
-                    }
-                )
-
-            # Ficha interactiva con línea de tiempo si se selecciona una fila
-            filas_sel = evento_fila.selection.rows if evento_fila and hasattr(evento_fila, "selection") else []
-            if filas_sel:
-                idx_sel = filas_sel[0]
-                if idx_sel < len(df_sf_tabla):
-                    mostrar_ficha_unidad(df_sf_tabla.iloc[idx_sel])
-        else:
-            st.success("✅ No hay unidades físicas pendientes de entrega en la concesionaria.")
-
-    # ---------------- VISTA 3: PREVIOS / EN TRÁNSITO (PAPELES SIN AUTO + STATUS) ----------------
-    elif vista_pat == "previos":
-        if not df_previos_transito.empty:
-            pr_peu = len(df_previos_transito[df_previos_transito["Marca"] == "PEUGEOT"])
-            pr_cit = len(df_previos_transito[df_previos_transito["Marca"] == "CITROËN"])
-            pr_papeles = len(df_previos_transito[df_previos_transito["_prioridad_etapa"] == 1])
-            pr_status = len(df_previos_transito[df_previos_transito["_prioridad_etapa"] == 2])
-
-            st.markdown(
-                f"**Total Previos / En Tránsito:** {len(df_previos_transito)} unidades  —  "
-                f"🔵 Peugeot: **{pr_peu}** | 🔴 Citroën: **{pr_cit}**  "
-                f"*(📄 Papeles sin arribo: {pr_papeles} | 🏭 En fábrica/tránsito: {pr_status})*"
-            )
-
-            col_pr0, col_pr1, col_pr2, col_pr3 = st.columns([1.5, 1.3, 1.1, 1.2])
-            with col_pr0:
-                busq_pr = st.text_input("🔎 Buscar Cliente o VIN:", placeholder="Ej: Alejo, 935C...", key="busq_pr")
-            with col_pr1:
-                pr_etapa_sel = st.multiselect("Etapa:", sorted(df_previos_transito["Etapa"].unique().tolist()), key="pr_etapa")
-            with col_pr2:
-                pr_marca_sel = st.multiselect("Marca:", sorted(df_previos_transito["Marca"].unique().tolist()), key="pr_marca")
-            with col_pr3:
-                pr_canal_sel = st.multiselect("Canal:", sorted(df_previos_transito["Canal"].unique().tolist()), key="pr_canal")
-
-            df_pr_base = df_previos_transito.copy()
-            if pr_etapa_sel:
-                df_pr_base = df_pr_base[df_pr_base["Etapa"].isin(pr_etapa_sel)]
-            if pr_marca_sel:
-                df_pr_base = df_pr_base[df_pr_base["Marca"].isin(pr_marca_sel)]
-            if pr_canal_sel:
-                df_pr_base = df_pr_base[df_pr_base["Canal"].isin(pr_canal_sel)]
-            df_pr_base = filtrar_busqueda_texto(df_pr_base, busq_pr, ["Cliente", "VIN", "Modelo"])
-
-            col_graf_pr, col_tab_pr = st.columns([1.1, 1.9])
-            etapa_clic_pr = None
-
-            with col_graf_pr:
-                fig_pr = grafico_barras_interactivo(df_pr_base, "Etapa", "Unidades por Etapa (clic para filtrar)")
-                if fig_pr:
-                    sel_pr = st.plotly_chart(fig_pr, use_container_width=True, on_select="rerun", key="chart_pr")
-                    if sel_pr and sel_pr.get("selection") and sel_pr["selection"].get("points"):
-                        etapa_clic_pr = sel_pr["selection"]["points"][0].get("y")
-
-            df_pr_tabla = df_pr_base.copy()
-            if etapa_clic_pr:
-                df_pr_tabla = df_pr_tabla[df_pr_tabla["Etapa"] == etapa_clic_pr]
-
-            df_pr_tabla = df_pr_tabla.sort_values(by=["_prioridad_etapa", "Cliente"], ascending=[True, True]).reset_index(drop=True)
-
-            with col_tab_pr:
-                if etapa_clic_pr:
-                    st.info(f"🔎 Filtrando por **{etapa_clic_pr}** ({len(df_pr_tabla)} unidades) — tocá de nuevo la barra para quitar el filtro.")
-                else:
-                    st.caption("💡 Tocá una barra para aislar las carpetas con papeles sin arribo físico o las unidades en fábrica/tránsito.")
-
-                cols_pr_mostrar = [
-                    "Etapa", "Marca", "Canal", "Estado", "VIN",
-                    "Cliente", "Modelo", "Color",
-                    "Fecha_Asignacion", "Fecha_Factura", "Fecha_Despacho"
-                ]
-                cols_pr_finales = [c for c in cols_pr_mostrar if c in df_pr_tabla.columns]
-                df_pr_render = df_pr_tabla[cols_pr_finales].fillna("").astype(str)
-                st.dataframe(
-                    df_pr_render,
-                    use_container_width=True,
-                    hide_index=True,
-                    height=350,
-                    column_config={
-                        "Fecha_Asignacion": st.column_config.TextColumn("Fecha Asignación"),
-                        "Fecha_Factura": st.column_config.TextColumn("Fecha Factura"),
-                        "Fecha_Despacho": st.column_config.TextColumn("Fecha Despacho"),
-                    }
-                )
-        else:
-            st.success("✅ No hay unidades previas al arribo pendientes en Planning o Status.")
+                        "Estado_Administrativo": st.column_config.TextColumn
