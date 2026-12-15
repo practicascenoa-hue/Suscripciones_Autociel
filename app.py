@@ -1480,4 +1480,92 @@ with tab_pat:
                         "Fecha_Patentamiento": st.column_config.TextColumn("Fecha Pat."),
                         "Fecha_Arribo": st.column_config.TextColumn("Arribo"),
                         "VIN_Chasis": st.column_config.TextColumn("VIN / Chasis"),
-                        "Estado_Administrativo": st.column_config.TextColumn
+                        "Estado_Administrativo": st.column_config.TextColumn("Estado Adm."),
+                        "Ubicacion": st.column_config.TextColumn("Ubicación"),
+                    }
+                )
+
+            # Ficha interactiva con línea de tiempo si se selecciona una fila
+            filas_sel = evento_fila.selection.rows if evento_fila and hasattr(evento_fila, "selection") else []
+            if filas_sel:
+                idx_sel = filas_sel[0]
+                if idx_sel < len(df_sf_tabla):
+                    mostrar_ficha_unidad(df_sf_tabla.iloc[idx_sel])
+        else:
+            st.success("✅ No hay unidades físicas pendientes de entrega en la concesionaria.")
+
+    # ---------------- VISTA 3: PREVIOS / EN TRÁNSITO (PAPELES SIN AUTO + STATUS) ----------------
+    elif vista_pat == "previos":
+        if not df_previos_transito.empty:
+            pr_peu = len(df_previos_transito[df_previos_transito["Marca"] == "PEUGEOT"])
+            pr_cit = len(df_previos_transito[df_previos_transito["Marca"] == "CITROËN"])
+            pr_papeles = len(df_previos_transito[df_previos_transito["_prioridad_etapa"] == 1])
+            pr_status = len(df_previos_transito[df_previos_transito["_prioridad_etapa"] == 2])
+
+            st.markdown(
+                f"**Total Previos / En Tránsito:** {len(df_previos_transito)} unidades  —  "
+                f"🔵 Peugeot: **{pr_peu}** | 🔴 Citroën: **{pr_cit}**  "
+                f"*(📄 Papeles sin arribo: {pr_papeles} | 🏭 En fábrica/tránsito: {pr_status})*"
+            )
+
+            col_pr0, col_pr1, col_pr2, col_pr3 = st.columns([1.5, 1.3, 1.1, 1.2])
+            with col_pr0:
+                busq_pr = st.text_input("🔎 Buscar Cliente o VIN:", placeholder="Ej: Alejo, 935C...", key="busq_pr")
+            with col_pr1:
+                pr_etapa_sel = st.multiselect("Etapa:", sorted(df_previos_transito["Etapa"].unique().tolist()), key="pr_etapa")
+            with col_pr2:
+                pr_marca_sel = st.multiselect("Marca:", sorted(df_previos_transito["Marca"].unique().tolist()), key="pr_marca")
+            with col_pr3:
+                pr_canal_sel = st.multiselect("Canal:", sorted(df_previos_transito["Canal"].unique().tolist()), key="pr_canal")
+
+            df_pr_base = df_previos_transito.copy()
+            if pr_etapa_sel:
+                df_pr_base = df_pr_base[df_pr_base["Etapa"].isin(pr_etapa_sel)]
+            if pr_marca_sel:
+                df_pr_base = df_pr_base[df_pr_base["Marca"].isin(pr_marca_sel)]
+            if pr_canal_sel:
+                df_pr_base = df_pr_base[df_pr_base["Canal"].isin(pr_canal_sel)]
+            df_pr_base = filtrar_busqueda_texto(df_pr_base, busq_pr, ["Cliente", "VIN", "Modelo"])
+
+            col_graf_pr, col_tab_pr = st.columns([1.1, 1.9])
+            etapa_clic_pr = None
+
+            with col_graf_pr:
+                fig_pr = grafico_barras_interactivo(df_pr_base, "Etapa", "Unidades por Etapa (clic para filtrar)")
+                if fig_pr:
+                    sel_pr = st.plotly_chart(fig_pr, use_container_width=True, on_select="rerun", key="chart_pr")
+                    if sel_pr and sel_pr.get("selection") and sel_pr["selection"].get("points"):
+                        etapa_clic_pr = sel_pr["selection"]["points"][0].get("y")
+
+            df_pr_tabla = df_pr_base.copy()
+            if etapa_clic_pr:
+                df_pr_tabla = df_pr_tabla[df_pr_tabla["Etapa"] == etapa_clic_pr]
+
+            df_pr_tabla = df_pr_tabla.sort_values(by=["_prioridad_etapa", "Cliente"], ascending=[True, True]).reset_index(drop=True)
+
+            with col_tab_pr:
+                if etapa_clic_pr:
+                    st.info(f"🔎 Filtrando por **{etapa_clic_pr}** ({len(df_pr_tabla)} unidades) — tocá de nuevo la barra para quitar el filtro.")
+                else:
+                    st.caption("💡 Tocá una barra para aislar las carpetas con papeles sin arribo físico o las unidades en fábrica/tránsito.")
+
+                cols_pr_mostrar = [
+                    "Etapa", "Marca", "Canal", "Estado", "VIN",
+                    "Cliente", "Modelo", "Color",
+                    "Fecha_Asignacion", "Fecha_Factura", "Fecha_Despacho"
+                ]
+                cols_pr_finales = [c for c in cols_pr_mostrar if c in df_pr_tabla.columns]
+                df_pr_render = df_pr_tabla[cols_pr_finales].fillna("").astype(str)
+                st.dataframe(
+                    df_pr_render,
+                    use_container_width=True,
+                    hide_index=True,
+                    height=350,
+                    column_config={
+                        "Fecha_Asignacion": st.column_config.TextColumn("Fecha Asignación"),
+                        "Fecha_Factura": st.column_config.TextColumn("Fecha Factura"),
+                        "Fecha_Despacho": st.column_config.TextColumn("Fecha Despacho"),
+                    }
+                )
+        else:
+            st.success("✅ No hay unidades previas al arribo pendientes en Planning o Status.")
