@@ -724,6 +724,9 @@ with tab_susc:
 # ==============================================================================
 # PESTAÑA 2: PEDIDOS (BASADO EN Fecha_Ingreso_Objetivo — OPCIÓN A)
 # ==============================================================================
+# ==============================================================================
+# PESTAÑA 2: PEDIDOS (BASADO EN Fecha_Ingreso_Objetivo — OPCIÓN A)
+# ==============================================================================
 with tab_ped:
     for aviso in avisos_status:
         st.warning(f"⚠️ {aviso}")
@@ -832,7 +835,9 @@ with tab_ped:
             col_pgraf1, col_pgraf2 = st.columns([3, 2])
 
             with col_pgraf1:
-                st.markdown("### 📊 Plan de Ahorro: Documents Print vs. Aceptados Pagados vs. Meta")
+                st.markdown("### 📊 Plan de Ahorro: Documents Print vs. Aceptados Pagados")
+                mostrar_obj_ped = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="ped_obj")
+
                 if not df_ppaa.empty:
                     grp_ppaa = df_ppaa.groupby(["Mes_Objetivo", "Marca", "Bloque_PPAA"]).size().unstack(fill_value=0).reset_index()
                     if "Documents Print" not in grp_ppaa.columns:
@@ -842,13 +847,16 @@ with tab_ped:
 
                     grp_ppaa["Total_Computable"] = grp_ppaa["Documents Print"] + grp_ppaa["Aceptados Pagados (Esp. VIN)"]
 
-                    if not df_objetivos_ped.empty:
+                    if mostrar_obj_ped and not df_objetivos_ped.empty:
                         grp_ppaa = grp_ppaa.merge(df_objetivos_ped, on=["Mes_Objetivo", "Marca"], how="left")
                         grp_ppaa["Objetivo"] = grp_ppaa["Objetivo"].fillna(0)
                     else:
                         grp_ppaa["Objetivo"] = 0
 
-                    grp_ppaa["Faltante"] = grp_ppaa.apply(lambda r: max(0, r["Objetivo"] - r["Total_Computable"]) if r["Objetivo"] > 0 else 0, axis=1)
+                    grp_ppaa["Faltante"] = grp_ppaa.apply(
+                        lambda r: max(0, r["Objetivo"] - r["Total_Computable"]) if (mostrar_obj_ped and r["Objetivo"] > 0) else 0,
+                        axis=1
+                    )
 
                     grp_ppaa["Color_Solido"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 1)", "CITROËN": "rgba(231, 76, 60, 1)"})
                     grp_ppaa["Color_Medio"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.52)", "CITROËN": "rgba(231, 76, 60, 0.52)"})
@@ -857,7 +865,7 @@ with tab_ped:
                     def etiqueta_total_ppaa(r):
                         if r["Total_Computable"] == 0:
                             return ""
-                        if r["Objetivo"] > 0:
+                        if mostrar_obj_ped and r["Objetivo"] > 0:
                             pct = (r["Total_Computable"] / r["Objetivo"]) * 100
                             return f"Total: {int(r['Total_Computable'])} ({pct:.0f}%)"
                         return f"Total: {int(r['Total_Computable'])}"
@@ -885,30 +893,43 @@ with tab_ped:
                         showlegend=False
                     ))
 
-                    fig_ppaa.add_trace(go.Bar(
-                        x=eje_x_ped, y=grp_ppaa["Faltante"], name="Faltante a Meta",
-                        marker_color=grp_ppaa["Color_Claro"],
-                        marker_line=dict(color=grp_ppaa["Color_Solido"], width=1.2),
-                        text=grp_ppaa["Texto_Superior"], textposition="outside",
-                        outsidetextfont=dict(color="black", size=11, weight="bold"),
-                        showlegend=False
-                    ))
+                    if mostrar_obj_ped:
+                        fig_ppaa.add_trace(go.Bar(
+                            x=eje_x_ped, y=grp_ppaa["Faltante"], name="Faltante a Meta",
+                            marker_color=grp_ppaa["Color_Claro"],
+                            marker_line=dict(color=grp_ppaa["Color_Solido"], width=1.2),
+                            text=grp_ppaa["Texto_Superior"], textposition="outside",
+                            outsidetextfont=dict(color="black", size=11, weight="bold"),
+                            showlegend=False
+                        ))
 
-                    df_obj_ped_val = grp_ppaa[grp_ppaa["Objetivo"] > 0]
-                    if not df_obj_ped_val.empty:
-                        meses_m = grp_ppaa["Mes_Objetivo"].nunique()
-                        size_l = 42 if meses_m <= 3 else (26 if meses_m <= 6 else 18)
+                        df_obj_ped_val = grp_ppaa[grp_ppaa["Objetivo"] > 0]
+                        if not df_obj_ped_val.empty:
+                            meses_m = grp_ppaa["Mes_Objetivo"].nunique()
+                            size_l = 42 if meses_m <= 3 else (26 if meses_m <= 6 else 18)
+                            fig_ppaa.add_trace(go.Scatter(
+                                x=[df_obj_ped_val["Mes_Objetivo"], df_obj_ped_val["Marca"]],
+                                y=df_obj_ped_val["Objetivo"], mode="markers", name="Objetivo",
+                                marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=4)),
+                                hoverinfo="skip", showlegend=False
+                            ))
+                    else:
                         fig_ppaa.add_trace(go.Scatter(
-                            x=[df_obj_ped_val["Mes_Objetivo"], df_obj_ped_val["Marca"]],
-                            y=df_obj_ped_val["Objetivo"], mode="markers", name="Objetivo",
-                            marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=4)),
-                            hoverinfo="skip", showlegend=False
+                            x=eje_x_ped,
+                            y=grp_ppaa["Total_Computable"],
+                            mode="text",
+                            text=grp_ppaa["Texto_Superior"],
+                            textposition="top center",
+                            textfont=dict(color="black", size=11, weight="bold"),
+                            hoverinfo="skip",
+                            showlegend=False
                         ))
 
                     fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,1)", name="Documents Print"))
                     fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.52)", name="Aceptados Pagados (Esp. VIN)"))
-                    fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.16)", marker_line=dict(color="rgba(100,100,100,1)", width=1.2), name="Faltante a la Meta"))
-                    fig_ppaa.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
+                    if mostrar_obj_ped:
+                        fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.16)", marker_line=dict(color="rgba(100,100,100,1)", width=1.2), name="Faltante a la Meta"))
+                        fig_ppaa.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
 
                     fig_ppaa.update_layout(
                         barmode="stack", margin=dict(t=45),
@@ -923,53 +944,41 @@ with tab_ped:
                 st.markdown("### 🌐 Pedidos por Canal de Venta")
                 df_canales = df_ped_filtrado.groupby(["Canal_Limpio", "Marca"]).size().reset_index(name="Cantidad")
                 if not df_canales.empty:
+                    totales_canal = df_canales.groupby("Canal_Limpio")["Cantidad"].sum().reset_index(name="Total")
+                    total_general_canales = totales_canal["Total"].sum()
+                    totales_canal["Pct"] = (totales_canal["Total"] / total_general_canales * 100) if total_general_canales > 0 else 0
+                    totales_canal = totales_canal.sort_values(by="Total", ascending=True)
+                    orden_canales = totales_canal["Canal_Limpio"].tolist()
+
                     fig_canales = px.bar(
                         df_canales, x="Cantidad", y="Canal_Limpio", color="Marca",
                         orientation="h", text="Cantidad",
+                        category_orders={"Canal_Limpio": orden_canales},
                         color_discrete_map={"PEUGEOT": "#2E86C1", "CITROËN": "#E74C3C"},
                         labels={"Cantidad": "Pedidos Computables", "Canal_Limpio": ""}
                     )
                     fig_canales.update_traces(textposition="inside", textfont=dict(color="white", weight="bold"))
-                    fig_canales.update_layout(barmode="stack", margin=dict(t=45), legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title=""))
+
+                    # Etiqueta externa con total y porcentaje del canal
+                    fig_canales.add_trace(go.Scatter(
+                        x=totales_canal["Total"],
+                        y=totales_canal["Canal_Limpio"],
+                        mode="text",
+                        text=totales_canal.apply(lambda r: f"  {int(r['Total'])} ({r['Pct']:.1f}%)", axis=1),
+                        textposition="middle right",
+                        textfont=dict(color="black", size=12, weight="bold"),
+                        showlegend=False,
+                        hoverinfo="skip"
+                    ))
+
+                    max_x = totales_canal["Total"].max()
+                    fig_canales.update_layout(
+                        barmode="stack",
+                        margin=dict(t=45, r=20),
+                        xaxis=dict(range=[0, max_x * 1.28]),
+                        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title="")
+                    )
                     st.plotly_chart(fig_canales, use_container_width=True)
-
-            st.divider()
-
-            # ---------------- TABLA DE DETALLE DE PEDIDOS ----------------
-            st.subheader("📋 Detalle de Pedidos")
-            col_t1, col_t2 = st.columns([1, 2])
-            with col_t1:
-                solo_esp_vin = st.toggle("⏳ Ver solo Aceptados PPAA (Esperando VIN)", value=False)
-            with col_t2:
-                canales_disp = sorted(df_ped_filtrado["Canal_Limpio"].unique().tolist())
-                canales_sel = st.multiselect("Filtrar por Canal de Venta:", canales_disp, key="ped_canal_tabla")
-
-            df_tabla_ped = df_ped_filtrado.copy()
-            if solo_esp_vin:
-                df_tabla_ped = df_tabla_ped[
-                    (df_tabla_ped["Es_Plan_Ahorro"]) &
-                    (df_tabla_ped["Estado_Limpio"] != "Documents Print")
-                ]
-            if canales_sel:
-                df_tabla_ped = df_tabla_ped[df_tabla_ped["Canal_Limpio"].isin(canales_sel)]
-
-            cols_ped_deseadas = [
-                "Marca", "Canal_Limpio", "Estado_Limpio",
-                "Fecha_Objetivo_Col", "Fecha Orden", "Fecha Aprobacion",
-                "cliente de planning", "Modelo", "VIN", "Grupo", "Orden"
-            ]
-            cols_ped_finales = [c for c in cols_ped_deseadas if c in df_tabla_ped.columns]
-            st.dataframe(
-                df_tabla_ped.sort_values(by="Fecha_Real", ascending=False)[cols_ped_finales],
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "Fecha_Objetivo_Col": st.column_config.TextColumn("Fecha Ingreso Objetivo"),
-                    "Canal_Limpio": st.column_config.TextColumn("Canal"),
-                    "Estado_Limpio": st.column_config.TextColumn("Estado"),
-                }
-            )
-
 # ==============================================================================
 # PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (3 VISTAS INTERACTIVAS)
 # ==============================================================================
