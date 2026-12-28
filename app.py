@@ -712,13 +712,12 @@ with tab_susc:
                 df_tabla = df_tabla[df_tabla["Vendedor_Limpio"] == vendedor_seleccionado]
                 st.info(f"🔎 Filtrando por vendedor: **{vendedor_seleccionado}**.")
 
-           columnas_deseadas = [
+         columnas_deseadas = [
                 "Marca", "Tipo de Solicitud", "FECHA CONFIRMACION CLIENTE",
                 "cliente", "localidad", "Fecha de TMK", "Fecha  de Ingreso en CISA"
             ]
             columnas_finales = [col for col in columnas_deseadas if col in df_tabla.columns]
             st.dataframe(df_tabla[columnas_finales].sort_values(by="Fecha  de Ingreso en CISA", ascending=False), use_container_width=True, hide_index=True)
-    except Exception as e:
         st.error(f"Error en la pestaña de Suscripciones: {e}")
 
 # ==============================================================================
