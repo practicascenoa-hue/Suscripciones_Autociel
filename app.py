@@ -1527,7 +1527,7 @@ with tab_pat:
 
             st.markdown(f"**Total en Concesionaria:** {len(df_stock_fisico)} unidades  —  🔵 Peugeot: **{sf_peu}** | 🔴 Citroën: **{sf_cit}**")
 
-            col_sf0, col_sf1, col_sf2, col_sf3, col_sf4, col_sf5 = st.columns([1.3, 0.9, 1.2, 0.9, 1.0, 1.0])
+            col_sf0, col_sf1, col_sf2, col_sf3, col_sf4 = st.columns([1.5, 1.0, 1.3, 1.0, 1.1])
             with col_sf0:
                 busq_sf = st.text_input("🔎 Buscar Cliente, Patente o VIN:", placeholder="Ej: Quispe, AI681...", key="busq_sf")
             with col_sf1:
@@ -1539,8 +1539,6 @@ with tab_pat:
                 sf_marca_sel = st.multiselect("Marca:", sorted(df_stock_fisico["Marca"].unique().tolist()), key="sf_marca")
             with col_sf4:
                 sf_canal_sel = st.multiselect("Canal:", sorted(df_stock_fisico["Canal"].unique().tolist()), key="sf_canal")
-            with col_sf5:
-                sf_ubi_sel = st.multiselect("Ubicación:", sorted(df_stock_fisico["Ubicacion"].unique().tolist()), key="sf_ubi")
 
             df_sf_base = df_stock_fisico.copy()
             if sf_anio_sel:
@@ -1551,8 +1549,6 @@ with tab_pat:
                 df_sf_base = df_sf_base[df_sf_base["Marca"].isin(sf_marca_sel)]
             if sf_canal_sel:
                 df_sf_base = df_sf_base[df_sf_base["Canal"].isin(sf_canal_sel)]
-            if sf_ubi_sel:
-                df_sf_base = df_sf_base[df_sf_base["Ubicacion"].isin(sf_ubi_sel)]
             df_sf_base = filtrar_busqueda_texto(df_sf_base, busq_sf, ["Cliente", "Patente", "VIN_Chasis", "Modelo"])
 
             col_graf_sf, col_tab_sf = st.columns([1.15, 1.85])
