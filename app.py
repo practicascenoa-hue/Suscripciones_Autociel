@@ -542,26 +542,33 @@ def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_
         max_y = max(df_m["Cantidad"].max(), df_m["Objetivo"].max(), 1)
         umbral_chica = max_y * 0.28
 
-        # Barras bajas con faltante alto: texto oscuro vertical dentro del faltante para no quedar oculto
-        df_m["Txt_Arriba"] = df_m.apply(
-            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Base"] < (max_y * 0.12) and r["Faltante"] < umbral_chica) else "",
-            axis=1
-        )
-        df_m["Txt_Faltante"] = df_m.apply(
-            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Base"] < umbral_chica and r["Faltante"] >= umbral_chica) else "",
-            axis=1
-        )
-        df_m["Txt_Base"] = df_m.apply(
-            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Txt_Arriba"] == "" and r["Txt_Faltante"] == "") else "",
-            axis=1
-        )
+        # Elige el tramo más amplio para evitar recortes o choques con la línea de meta
+        def elegir_ubicacion(r):
+            if r["Cantidad"] == 0:
+                return "none"
+            if r["Base"] >= umbral_chica and (r["Excedente"] <= r["Base"] or r["Excedente"] < umbral_chica):
+                return "base"
+            if r["Excedente"] >= umbral_chica:
+                return "excedente"
+            if r["Faltante"] >= umbral_chica:
+                return "faltante"
+            return "arriba"
+
+        df_m["Ubic_Txt"] = df_m.apply(elegir_ubicacion, axis=1)
+        df_m["Txt_Base"] = df_m.apply(lambda r: r["Etiqueta"] if r["Ubic_Txt"] == "base" else "", axis=1)
+        df_m["Txt_Excedente"] = df_m.apply(lambda r: r["Etiqueta"] if r["Ubic_Txt"] == "excedente" else "", axis=1)
+        df_m["Txt_Faltante"] = df_m.apply(lambda r: r["Etiqueta"] if r["Ubic_Txt"] == "faltante" else "", axis=1)
+        df_m["Txt_Arriba"] = df_m.apply(lambda r: f" {r['Etiqueta']}" if r["Ubic_Txt"] == "arriba" else "", axis=1)
+        df_m["Cap_Arriba"] = df_m["Ubic_Txt"].apply(lambda u: max_y * 0.28 if u == "arriba" else 0)
 
         fig.add_trace(go.Bar(
             x=eje_x, y=df_m["Base"], name="_base_data",
+            customdata=df_m["Cantidad"],
             marker_color=df_m["Color_Base"], text=df_m["Txt_Base"],
             textposition="inside", insidetextanchor="middle",
+            textangle=-90,
             insidetextfont=dict(color="white", size=12, weight="bold"),
-            showlegend=False, hovertemplate="%{x}<br>Realizado: %{y}<extra></extra>"
+            showlegend=False, hovertemplate="%{x}<br>Realizado: %{customdata}<extra></extra>"
         ))
         fig.add_trace(go.Bar(
             x=eje_x, y=df_m["Faltante"], name="_falt_data",
@@ -575,18 +582,22 @@ def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_
         ))
         fig.add_trace(go.Bar(
             x=eje_x, y=df_m["Excedente"], name="_exc_data",
-            marker_color=df_m["Color_Base"], text=[""] * len(df_m),
-            showlegend=False, hovertemplate="%{x}<br>Sobre Ejecución: %{y}<extra></extra>"
+            customdata=df_m["Cantidad"],
+            marker_color=df_m["Color_Base"], text=df_m["Txt_Excedente"],
+            textposition="inside", insidetextanchor="middle",
+            textangle=-90,
+            insidetextfont=dict(color="white", size=12, weight="bold"),
+            showlegend=False, hovertemplate="%{x}<br>Realizado: %{customdata}<extra></extra>"
         ))
 
-        df_arriba = df_m[df_m["Txt_Arriba"] != ""]
-        if not df_arriba.empty:
-            fig.add_trace(go.Scatter(
-                x=[df_arriba[col_periodo], df_arriba["Marca"]],
-                y=df_arriba["Base"] + df_arriba["Faltante"] + (max_y * 0.03),
-                mode="text", text=df_arriba["Txt_Arriba"],
-                textposition="top center",
-                textfont=dict(color="#1F2D3D", size=11, weight="bold"),
+        if (df_m["Cap_Arriba"] > 0).any():
+            fig.add_trace(go.Bar(
+                x=eje_x, y=df_m["Cap_Arriba"], name="_cap_txt",
+                marker_color="rgba(0,0,0,0)", marker_line_width=0,
+                text=df_m["Txt_Arriba"],
+                textposition="inside", insidetextanchor="start",
+                textangle=-90,
+                insidetextfont=dict(color="#1F2D3D", size=11, weight="bold"),
                 hoverinfo="skip", showlegend=False
             ))
 
@@ -605,13 +616,14 @@ def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_
         fig.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,0.25)", marker_line=dict(color="rgba(128,128,128,1)", width=1.5), name="Faltante a la Meta"))
         fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
 
+        top_y = (df_m["Base"] + df_m["Faltante"] + df_m["Excedente"] + df_m["Cap_Arriba"]).max()
         fig.update_layout(
             barmode="stack",
             margin=dict(t=50, b=10, l=10, r=10),
-            yaxis=dict(range=[0, max_y * 1.12]),
+            yaxis=dict(range=[0, max(max_y * 1.12, top_y * 1.05)]),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title="", traceorder="normal"),
             xaxis=dict(title=""),
-            uniformtext_minsize=11,
+            uniformtext_minsize=10,
             uniformtext_mode="show"
         )
     else:
@@ -791,7 +803,7 @@ with tab_ped:
         if df_ped.empty:
             st.warning("⚠️ No se encontraron registros con 'Fecha_Ingreso_Objetivo' cargada. Verificá haber ejecutado ACTUALIZAR BASE en el Google Sheet.")
         else:
-            st.subheader("🔍 Filtros de Pedidos")
+            st.subheader("🔍 Filtros de Pedidos (por Fecha Ingreso Objetivo)")
             col_pf1, col_pf2, col_pf3 = st.columns(3)
 
             with col_pf1:
@@ -821,7 +833,7 @@ with tab_ped:
             st.divider()
 
             # ---------------- BLOQUE DESTACADO: PLAN DE AHORRO ----------------
-            st.markdown("## 🎯 Pedidos Plan de Ahorro (Cumplimiento De objetivos)")
+            st.markdown("## 🎯 Pedidos Plan de Ahorro (Cumplimiento por Inicio de Pago)")
             df_ppaa = df_ped_filtrado[df_ped_filtrado["Es_Plan_Ahorro"]].copy()
 
             df_ppaa["Bloque_PPAA"] = df_ppaa["Estado_Limpio"].apply(
@@ -985,14 +997,14 @@ with tab_ped:
                     )
                     st.plotly_chart(fig_canales, use_container_width=True)
 
-            # ---------------- TABLA: SOLO ACEPTADOS PAGADOS (SIN FACTURAR) ----------------
+            # ---------------- TABLA: SOLO ACEPTADOS SIN FACTURAR ----------------
             st.divider()
             df_acep_pag = df_ppaa[df_ppaa["Bloque_PPAA"] == "Aceptados Pagados (Esp. VIN)"].copy()
-            st.subheader(f"⏳ Plan de Ahorro — Aceptados Pagados sin Facturar ({len(df_acep_pag)})")
+            st.subheader(f"⏳ Plan de Ahorro — Aceptados sin Facturar ({len(df_acep_pag)})")
 
             if not df_acep_pag.empty:
                 st.caption(
-                    "Clientes de Plan de Ahorro que ya pagaron derecho de adjudicación pero todavía no fueron facturados "
+                    "Clientes de Plan de Ahorro aceptados que todavía no fueron facturados "
                     "(responde a los filtros de Año, Mes y Marca de arriba)."
                 )
 
@@ -1040,7 +1052,7 @@ with tab_ped:
                     }
                 )
             else:
-                st.info("No hay pedidos de Plan de Ahorro aceptados pagados pendientes de facturar para el período y marca seleccionados.")
+                st.info("No hay pedidos de Plan de Ahorro aceptados sin facturar para el período y marca seleccionados.")
 
 # ==============================================================================
 # PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (3 VISTAS INTERACTIVAS)
@@ -1403,40 +1415,65 @@ with tab_pat:
             cols_inc = [c for c in ["Marca", "Cliente", "Patente", "Fecha de Patentamiento", "Estado Administrativo"] if c in df_inconsistencias.columns]
             st.dataframe(df_inconsistencias[cols_inc].fillna("").astype(str), use_container_width=True, hide_index=True)
 
-    # ---------------- GRÁFICOS COMPACTOS DE CUMPLIMIENTO ----------------
+    # ---------------- GRÁFICOS DE CUMPLIMIENTO (IGUAL QUE PEDIDOS) ----------------
     if not df_pat_filtrado.empty:
         col_patg1, col_patg2 = st.columns([3, 2])
 
         with col_patg1:
-            col_h1, col_h2 = st.columns([2, 1])
-            with col_h1:
-                st.markdown("#### 🏢 Patentamientos vs. Meta")
-            with col_h2:
-                mostrar_obj_pat = st.toggle("🎯 Mostrar Meta", value=True, key="pat_obj")
+            titulo_pat = (
+                "### 🏢 Patentamientos: Cumplimiento vs. Meta"
+                if st.session_state.get("pat_obj", True)
+                else "### 🏢 Patentamientos Realizados"
+            )
+            st.markdown(titulo_pat)
+            mostrar_obj_pat = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="pat_obj")
 
             df_pat_marca = df_pat_filtrado[df_pat_filtrado["Marca"].isin(["PEUGEOT", "CITROËN"])].groupby(["Mes_Patentamiento", "Marca"]).size().reset_index(name="Cantidad")
             if not df_pat_marca.empty:
-                fig_pat_marca = grafico_cumplimiento_marca(df_pat_marca, "Mes_Patentamiento", df_objetivos_pat, mostrar_obj_pat, altura=300)
+                fig_pat_marca = grafico_cumplimiento_marca(df_pat_marca, "Mes_Patentamiento", df_objetivos_pat, mostrar_obj_pat)
                 st.plotly_chart(fig_pat_marca, use_container_width=True, key=f"chart_pat_{mostrar_obj_pat}")
             else:
                 st.info("No hay registros de Peugeot o Citroën para el filtro seleccionado.")
 
         with col_patg2:
-            st.markdown("#### 🌐 Patentamientos por Canal")
+            st.markdown("### 🌐 Patentamientos por Canal")
             df_pat_canal = df_pat_filtrado.groupby(["Canal_Limpio", "Marca"]).size().reset_index(name="Cantidad")
             if not df_pat_canal.empty:
+                totales_pat_canal = df_pat_canal.groupby("Canal_Limpio")["Cantidad"].sum().reset_index(name="Total")
+                total_general_pat_canales = totales_pat_canal["Total"].sum()
+                totales_pat_canal["Pct"] = (totales_pat_canal["Total"] / total_general_pat_canales * 100) if total_general_pat_canales > 0 else 0
+                totales_pat_canal = totales_pat_canal.sort_values(by="Total", ascending=True)
+                orden_pat_canales = totales_pat_canal["Canal_Limpio"].tolist()
+
                 fig_pat_canal = px.bar(
                     df_pat_canal, x="Cantidad", y="Canal_Limpio", color="Marca",
                     orientation="h", text="Cantidad",
-                    color_discrete_map={"PEUGEOT": "#2E86C1", "CITROËN": "#E74C3C"},
+                    category_orders={"Canal_Limpio": orden_pat_canales},
+                    color_discrete_map={"PEUGEOT": "#2E86C1", "CITROËN": "#E74C3C", "SIN MARCA": "#7F8C8D"},
                     labels={"Cantidad": "Unidades Patentadas", "Canal_Limpio": ""}
                 )
                 fig_pat_canal.update_traces(textposition="inside", textfont=dict(color="white", weight="bold"))
+
+                # Etiqueta externa con total y porcentaje del canal
+                fig_pat_canal.add_trace(go.Scatter(
+                    x=totales_pat_canal["Total"],
+                    y=totales_pat_canal["Canal_Limpio"],
+                    mode="text",
+                    text=totales_pat_canal.apply(lambda r: f"  {int(r['Total'])} ({r['Pct']:.1f}%)", axis=1),
+                    textposition="middle right",
+                    textfont=dict(color="black", size=12, weight="bold"),
+                    showlegend=False,
+                    hoverinfo="skip"
+                ))
+
+                max_x_pat = totales_pat_canal["Total"].max()
                 fig_pat_canal.update_layout(
-                    barmode="stack", height=300, margin=dict(t=35, b=10),
-                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title="")
+                    barmode="stack",
+                    margin=dict(t=45, r=20),
+                    xaxis=dict(range=[0, max_x_pat * 1.28]),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title="")
                 )
-                st.plotly_chart(fig_pat_canal, use_container_width=True)
+                st.plotly_chart(fig_pat_canal, use_container_width=True, key="chart_pat_canal")
 
     st.divider()
 
