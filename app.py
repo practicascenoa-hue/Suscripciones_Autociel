@@ -718,11 +718,9 @@ with tab_susc:
             ]
             columnas_finales = [col for col in columnas_deseadas if col in df_tabla.columns]
             st.dataframe(df_tabla[columnas_finales].sort_values(by="Fecha  de Ingreso en CISA", ascending=False), use_container_width=True, hide_index=True)
+    except Exception as e:
         st.error(f"Error en la pestaña de Suscripciones: {e}")
 
-# ==============================================================================
-# PESTAÑA 2: PEDIDOS (BASADO EN Fecha_Ingreso_Objetivo — OPCIÓN A)
-# ==============================================================================
 # ==============================================================================
 # PESTAÑA 2: PEDIDOS (BASADO EN Fecha_Ingreso_Objetivo — OPCIÓN A)
 # ==============================================================================
@@ -978,6 +976,7 @@ with tab_ped:
                         legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title="")
                     )
                     st.plotly_chart(fig_canales, use_container_width=True)
+
 # ==============================================================================
 # PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (3 VISTAS INTERACTIVAS)
 # ==============================================================================
