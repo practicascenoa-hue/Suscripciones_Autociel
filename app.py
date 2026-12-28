@@ -821,7 +821,7 @@ with tab_ped:
             st.divider()
 
             # ---------------- BLOQUE DESTACADO: PLAN DE AHORRO ----------------
-            st.markdown("## 🎯 Pedidos Plan de Ahorro (Cumplimiento por Inicio de Pago)")
+            st.markdown("## 🎯 Pedidos Plan de Ahorro (Cumplimiento De objetivos)")
             df_ppaa = df_ped_filtrado[df_ped_filtrado["Es_Plan_Ahorro"]].copy()
 
             df_ppaa["Bloque_PPAA"] = df_ppaa["Estado_Limpio"].apply(
