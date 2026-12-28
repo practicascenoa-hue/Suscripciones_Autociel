@@ -1615,9 +1615,9 @@ with tab_pat:
 
                 cols_sf_mostrar = [
                     "Situacion", "Estado_Entrega_Conf", "Fecha_Confirmacion_Entrega",
-                    "Anio_Ingreso", "Dias_Stock", "Marca", "Canal", "Patente",
+                    "Dias_Stock", "Marca", "Canal",
                     "Fecha_Patentamiento", "Fecha_Arribo", "Cliente", "Modelo", "VIN_Chasis",
-                    "Estado", "Estado_Administrativo", "Ubicacion", "Detalles", "Vendedor"
+                    "Estado", "Estado_Administrativo"
                 ]
                 cols_sf_finales = [c for c in cols_sf_mostrar if c in df_sf_tabla.columns]
                 df_sf_render = df_sf_tabla[cols_sf_finales].fillna("").astype(str)
@@ -1634,13 +1634,11 @@ with tab_pat:
                         "Situacion": st.column_config.TextColumn("Situación"),
                         "Estado_Entrega_Conf": st.column_config.TextColumn("Estado Entrega"),
                         "Fecha_Confirmacion_Entrega": st.column_config.TextColumn("Fecha Conf. Entrega"),
-                        "Anio_Ingreso": st.column_config.TextColumn("Año"),
                         "Dias_Stock": st.column_config.TextColumn("Días Stock"),
                         "Fecha_Patentamiento": st.column_config.TextColumn("Fecha Pat."),
                         "Fecha_Arribo": st.column_config.TextColumn("Arribo"),
                         "VIN_Chasis": st.column_config.TextColumn("VIN / Chasis"),
                         "Estado_Administrativo": st.column_config.TextColumn("Estado Adm."),
-                        "Ubicacion": st.column_config.TextColumn("Ubicación"),
                     }
                 )
 
