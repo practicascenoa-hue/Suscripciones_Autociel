@@ -985,6 +985,63 @@ with tab_ped:
                     )
                     st.plotly_chart(fig_canales, use_container_width=True)
 
+            # ---------------- TABLA: SOLO ACEPTADOS PAGADOS (SIN FACTURAR) ----------------
+            st.divider()
+            df_acep_pag = df_ppaa[df_ppaa["Bloque_PPAA"] == "Aceptados Pagados (Esp. VIN)"].copy()
+            st.subheader(f"⏳ Plan de Ahorro — Aceptados Pagados sin Facturar ({len(df_acep_pag)})")
+
+            if not df_acep_pag.empty:
+                st.caption(
+                    "Clientes de Plan de Ahorro que ya pagaron derecho de adjudicación pero todavía no fueron facturados "
+                    "(responde a los filtros de Año, Mes y Marca de arriba)."
+                )
+
+                col_cli_ap = buscar_columna(df_acep_pag, ["cliente de planning", "Cliente"])
+                col_ford_ap = buscar_columna(df_acep_pag, ["Fecha Orden", "Fecha de Orden"])
+                col_fapr_ap = buscar_columna(df_acep_pag, ["Fecha Aprobacion", "Fecha Aprobación"])
+                col_mod_ap = buscar_columna(df_acep_pag, ["Modelo", "Descripcion Modelo", "Codigo Modelo"])
+                col_grp_ap = buscar_columna(df_acep_pag, ["Grupo"])
+                col_ord_ap = buscar_columna(df_acep_pag, ["Orden"])
+
+                df_acep_pag = df_acep_pag.sort_values(by="Fecha_Objetivo_Real", ascending=False).reset_index(drop=True)
+
+                def _limpiar_num_txt(val):
+                    if pd.isna(val):
+                        return ""
+                    s = str(val).strip()
+                    if s.lower() in ["", "nan", "none"]:
+                        return ""
+                    return s[:-2] if s.endswith(".0") else s
+
+                tabla_acep = pd.DataFrame({
+                    "Marca": df_acep_pag["Marca"].fillna("").astype(str).str.strip(),
+                    "Cliente": df_acep_pag[col_cli_ap].fillna("").astype(str).str.strip() if col_cli_ap else "",
+                    "Fecha Orden": df_acep_pag[col_ford_ap].fillna("").astype(str).str.strip() if col_ford_ap else "",
+                    "Fecha Aprobación": df_acep_pag[col_fapr_ap].fillna("").astype(str).str.strip() if col_fapr_ap else "",
+                    "Modelo": df_acep_pag[col_mod_ap].fillna("").astype(str).str.strip() if col_mod_ap else "",
+                    "Grupo": df_acep_pag[col_grp_ap].apply(_limpiar_num_txt) if col_grp_ap else "",
+                    "Orden": df_acep_pag[col_ord_ap].apply(_limpiar_num_txt) if col_ord_ap else "",
+                    "Estado": df_acep_pag["Estado_Limpio"].fillna("").astype(str).str.strip(),
+                })
+
+                st.dataframe(
+                    tabla_acep,
+                    use_container_width=True,
+                    hide_index=True,
+                    column_config={
+                        "Marca": st.column_config.TextColumn("Marca"),
+                        "Cliente": st.column_config.TextColumn("Cliente"),
+                        "Fecha Orden": st.column_config.TextColumn("Fecha Orden"),
+                        "Fecha Aprobación": st.column_config.TextColumn("Fecha Aprobación"),
+                        "Modelo": st.column_config.TextColumn("Modelo"),
+                        "Grupo": st.column_config.TextColumn("Grupo"),
+                        "Orden": st.column_config.TextColumn("Orden"),
+                        "Estado": st.column_config.TextColumn("Estado"),
+                    }
+                )
+            else:
+                st.info("No hay pedidos de Plan de Ahorro aceptados pagados pendientes de facturar para el período y marca seleccionados.")
+
 # ==============================================================================
 # PESTAÑA 3: PATENTAMIENTOS Y STOCK FÍSICO (3 VISTAS INTERACTIVAS)
 # ==============================================================================
