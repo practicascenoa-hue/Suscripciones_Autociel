@@ -712,7 +712,7 @@ with tab_susc:
                 df_tabla = df_tabla[df_tabla["Vendedor_Limpio"] == vendedor_seleccionado]
                 st.info(f"🔎 Filtrando por vendedor: **{vendedor_seleccionado}**.")
 
-         columnas_deseadas = [
+            columnas_deseadas = [
                 "Marca", "Tipo de Solicitud", "FECHA CONFIRMACION CLIENTE",
                 "cliente", "localidad", "Fecha de TMK", "Fecha  de Ingreso en CISA"
             ]
