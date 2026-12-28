@@ -791,7 +791,7 @@ with tab_ped:
         if df_ped.empty:
             st.warning("⚠️ No se encontraron registros con 'Fecha_Ingreso_Objetivo' cargada. Verificá haber ejecutado ACTUALIZAR BASE en el Google Sheet.")
         else:
-            st.subheader("🔍 Filtros de Pedidos (por Fecha Ingreso Objetivo)")
+            st.subheader("🔍 Filtros de Pedidos")
             col_pf1, col_pf2, col_pf3 = st.columns(3)
 
             with col_pf1:
