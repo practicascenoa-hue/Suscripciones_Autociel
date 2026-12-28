@@ -539,35 +539,66 @@ def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_
             return str(int(row["Cantidad"]))
 
         df_m["Etiqueta"] = df_m.apply(etiqueta, axis=1)
+        max_y = max(df_m["Cantidad"].max(), df_m["Objetivo"].max(), 1)
+        umbral_chica = max_y * 0.28
+
+        # Barras bajas con faltante alto: texto oscuro vertical dentro del faltante para no quedar oculto
+        df_m["Txt_Arriba"] = df_m.apply(
+            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Base"] < (max_y * 0.12) and r["Faltante"] < umbral_chica) else "",
+            axis=1
+        )
+        df_m["Txt_Faltante"] = df_m.apply(
+            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Base"] < umbral_chica and r["Faltante"] >= umbral_chica) else "",
+            axis=1
+        )
+        df_m["Txt_Base"] = df_m.apply(
+            lambda r: r["Etiqueta"] if (r["Cantidad"] > 0 and r["Txt_Arriba"] == "" and r["Txt_Faltante"] == "") else "",
+            axis=1
+        )
 
         fig.add_trace(go.Bar(
-            x=eje_x, y=df_m["Base"], name="Realizado",
-            marker_color=df_m["Color_Base"], text=df_m["Etiqueta"],
+            x=eje_x, y=df_m["Base"], name="_base_data",
+            marker_color=df_m["Color_Base"], text=df_m["Txt_Base"],
             textposition="inside", insidetextanchor="middle",
-            insidetextfont=dict(color="white", size=13, weight="bold"),
-            showlegend=False, hoverinfo="y+name"
+            insidetextfont=dict(color="white", size=12, weight="bold"),
+            showlegend=False, hovertemplate="%{x}<br>Realizado: %{y}<extra></extra>"
         ))
         fig.add_trace(go.Bar(
-            x=eje_x, y=df_m["Faltante"], name="Faltante",
+            x=eje_x, y=df_m["Faltante"], name="_falt_data",
             marker_color=df_m["Color_Faltante"],
             marker_line=dict(color=df_m["Color_Base"], width=1.5),
-            text=[""] * len(df_m), showlegend=False, hoverinfo="y+name"
+            text=df_m["Txt_Faltante"],
+            textposition="inside", insidetextanchor="middle",
+            textangle=-90,
+            insidetextfont=dict(color="#1F2D3D", size=12, weight="bold"),
+            showlegend=False, hovertemplate="%{x}<br>Faltante: %{y}<extra></extra>"
         ))
         fig.add_trace(go.Bar(
-            x=eje_x, y=df_m["Excedente"], name="Sobre Ejecución",
+            x=eje_x, y=df_m["Excedente"], name="_exc_data",
             marker_color=df_m["Color_Base"], text=[""] * len(df_m),
-            showlegend=False, hoverinfo="y+name"
+            showlegend=False, hovertemplate="%{x}<br>Sobre Ejecución: %{y}<extra></extra>"
         ))
+
+        df_arriba = df_m[df_m["Txt_Arriba"] != ""]
+        if not df_arriba.empty:
+            fig.add_trace(go.Scatter(
+                x=[df_arriba[col_periodo], df_arriba["Marca"]],
+                y=df_arriba["Base"] + df_arriba["Faltante"] + (max_y * 0.03),
+                mode="text", text=df_arriba["Txt_Arriba"],
+                textposition="top center",
+                textfont=dict(color="#1F2D3D", size=11, weight="bold"),
+                hoverinfo="skip", showlegend=False
+            ))
 
         df_obj_val = df_m[df_m["Objetivo"] > 0]
         if not df_obj_val.empty:
             meses_m = df_m[col_periodo].nunique()
-            size_l = 45 if meses_m <= 3 else (28 if meses_m <= 6 else (20 if meses_m <= 9 else 15))
+            size_l = 42 if meses_m <= 3 else (26 if meses_m <= 6 else (18 if meses_m <= 9 else 15))
             fig.add_trace(go.Scatter(
                 x=[df_obj_val[col_periodo], df_obj_val["Marca"]],
-                y=df_obj_val["Objetivo"], mode="markers", name="Objetivo",
-                marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=4)),
-                hoverinfo="skip", showlegend=False
+                y=df_obj_val["Objetivo"], mode="markers", name="_obj_data",
+                marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=3.5)),
+                hovertemplate="%{x}<br>Objetivo: %{y}<extra></extra>", showlegend=False
             ))
 
         fig.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(128,128,128,1)", name="Realizado"))
@@ -575,20 +606,30 @@ def grafico_cumplimiento_marca(df_agrupado, col_periodo, df_obj_bloque, mostrar_
         fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
 
         fig.update_layout(
-            barmode="stack", margin=dict(t=35, b=10),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1, title=""),
-            xaxis=dict(title=""), uniformtext_minsize=12, uniformtext_mode='show'
+            barmode="stack",
+            margin=dict(t=50, b=10, l=10, r=10),
+            yaxis=dict(range=[0, max_y * 1.12]),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title="", traceorder="normal"),
+            xaxis=dict(title=""),
+            uniformtext_minsize=11,
+            uniformtext_mode="show"
         )
     else:
+        max_y = max(df_m["Cantidad"].max(), 1)
         fig.add_trace(go.Bar(
-            x=eje_x, y=df_m["Cantidad"], name="Realizado",
+            x=eje_x, y=df_m["Cantidad"], name="_real_data",
             marker_color=df_m["Color_Base"], text=df_m["Cantidad"].astype(str),
             textposition="auto", insidetextanchor="middle",
             insidetextfont=dict(color="white", size=13, weight="bold"),
             outsidetextfont=dict(color="black", size=12, weight="bold"),
-            showlegend=False, hoverinfo="y+name"
+            showlegend=False, hovertemplate="%{x}<br>Realizado: %{y}<extra></extra>"
         ))
-        fig.update_layout(margin=dict(t=35, b=10), showlegend=False, xaxis=dict(title=""))
+        fig.update_layout(
+            margin=dict(t=35, b=10, l=10, r=10),
+            yaxis=dict(range=[0, max_y * 1.15]),
+            showlegend=False,
+            xaxis=dict(title="")
+        )
 
     if altura:
         fig.update_layout(height=altura)
@@ -685,7 +726,7 @@ with tab_susc:
                     mostrar_objetivos = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="susc_obj")
                     df_marca = df_filtrado.groupby(["Mes_Ingreso", "Marca"]).size().reset_index(name="Cantidad")
                     fig_marca = grafico_cumplimiento_marca(df_marca, "Mes_Ingreso", df_objetivos_susc, mostrar_objetivos)
-                    st.plotly_chart(fig_marca, use_container_width=True)
+                    st.plotly_chart(fig_marca, use_container_width=True, key=f"chart_susc_{mostrar_objetivos}")
 
                 with col_graf2:
                     st.markdown("### 🏆 Ranking de Ventas")
@@ -783,7 +824,6 @@ with tab_ped:
             st.markdown("## 🎯 Pedidos Plan de Ahorro (Cumplimiento por Inicio de Pago)")
             df_ppaa = df_ped_filtrado[df_ped_filtrado["Es_Plan_Ahorro"]].copy()
 
-            # Agrupa en 2 bloques limpios para KPI y gráfico (sin perder estados intermedios)
             df_ppaa["Bloque_PPAA"] = df_ppaa["Estado_Limpio"].apply(
                 lambda e: "Documents Print" if e == "Documents Print" else "Aceptados Pagados (Esp. VIN)"
             )
@@ -832,108 +872,76 @@ with tab_ped:
             col_pgraf1, col_pgraf2 = st.columns([3, 2])
 
             with col_pgraf1:
-                st.markdown("### 📊 Plan de Ahorro: Documents Print vs. Aceptados Pagados")
+                titulo_ppaa = (
+                    "### 📊 Plan de Ahorro: Cumplimiento vs. Meta"
+                    if st.session_state.get("ped_obj", True)
+                    else "### 📊 Plan de Ahorro: Documents Print vs. Aceptados Pagados"
+                )
+                st.markdown(titulo_ppaa)
                 mostrar_obj_ped = st.toggle("🎯 Mostrar Objetivos / Metas", value=True, key="ped_obj")
 
                 if not df_ppaa.empty:
-                    grp_ppaa = df_ppaa.groupby(["Mes_Objetivo", "Marca", "Bloque_PPAA"]).size().unstack(fill_value=0).reset_index()
-                    if "Documents Print" not in grp_ppaa.columns:
-                        grp_ppaa["Documents Print"] = 0
-                    if "Aceptados Pagados (Esp. VIN)" not in grp_ppaa.columns:
-                        grp_ppaa["Aceptados Pagados (Esp. VIN)"] = 0
-
-                    grp_ppaa["Total_Computable"] = grp_ppaa["Documents Print"] + grp_ppaa["Aceptados Pagados (Esp. VIN)"]
-
-                    if mostrar_obj_ped and not df_objetivos_ped.empty:
-                        grp_ppaa = grp_ppaa.merge(df_objetivos_ped, on=["Mes_Objetivo", "Marca"], how="left")
-                        grp_ppaa["Objetivo"] = grp_ppaa["Objetivo"].fillna(0)
-                    else:
-                        grp_ppaa["Objetivo"] = 0
-
-                    grp_ppaa["Faltante"] = grp_ppaa.apply(
-                        lambda r: max(0, r["Objetivo"] - r["Total_Computable"]) if (mostrar_obj_ped and r["Objetivo"] > 0) else 0,
-                        axis=1
-                    )
-
-                    grp_ppaa["Color_Solido"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 1)", "CITROËN": "rgba(231, 76, 60, 1)"})
-                    grp_ppaa["Color_Medio"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.52)", "CITROËN": "rgba(231, 76, 60, 0.52)"})
-                    grp_ppaa["Color_Claro"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.16)", "CITROËN": "rgba(231, 76, 60, 0.16)"})
-
-                    def etiqueta_total_ppaa(r):
-                        if r["Total_Computable"] == 0:
-                            return ""
-                        if mostrar_obj_ped and r["Objetivo"] > 0:
-                            pct = (r["Total_Computable"] / r["Objetivo"]) * 100
-                            return f"Total: {int(r['Total_Computable'])} ({pct:.0f}%)"
-                        return f"Total: {int(r['Total_Computable'])}"
-
-                    grp_ppaa["Texto_Superior"] = grp_ppaa.apply(etiqueta_total_ppaa, axis=1)
-
-                    fig_ppaa = go.Figure()
-                    eje_x_ped = [grp_ppaa["Mes_Objetivo"], grp_ppaa["Marca"]]
-
-                    fig_ppaa.add_trace(go.Bar(
-                        x=eje_x_ped, y=grp_ppaa["Documents Print"], name="Documents Print",
-                        marker_color=grp_ppaa["Color_Solido"],
-                        text=grp_ppaa["Documents Print"].apply(lambda v: str(int(v)) if v > 0 else ""),
-                        textposition="inside", insidetextanchor="middle",
-                        insidetextfont=dict(color="white", size=12, weight="bold"),
-                        showlegend=False
-                    ))
-
-                    fig_ppaa.add_trace(go.Bar(
-                        x=eje_x_ped, y=grp_ppaa["Aceptados Pagados (Esp. VIN)"], name="Aceptados Pagados (Esp. VIN)",
-                        marker_color=grp_ppaa["Color_Medio"],
-                        text=grp_ppaa["Aceptados Pagados (Esp. VIN)"].apply(lambda v: str(int(v)) if v > 0 else ""),
-                        textposition="inside", insidetextanchor="middle",
-                        insidetextfont=dict(color="white", size=12, weight="bold"),
-                        showlegend=False
-                    ))
-
                     if mostrar_obj_ped:
+                        # Vista idéntica a Suscripciones (barra unificada vs. meta)
+                        df_ppaa_marca = df_ppaa.groupby(["Mes_Objetivo", "Marca"]).size().reset_index(name="Cantidad")
+                        fig_ppaa = grafico_cumplimiento_marca(df_ppaa_marca, "Mes_Objetivo", df_objetivos_ped, mostrar_obj=True)
+                        st.plotly_chart(fig_ppaa, use_container_width=True, key="chart_ppaa_obj_on")
+                    else:
+                        # Vista detallada Documents Print vs. Aceptados Pagados (sin metas)
+                        grp_ppaa = df_ppaa.groupby(["Mes_Objetivo", "Marca", "Bloque_PPAA"]).size().unstack(fill_value=0).reset_index()
+                        if "Documents Print" not in grp_ppaa.columns:
+                            grp_ppaa["Documents Print"] = 0
+                        if "Aceptados Pagados (Esp. VIN)" not in grp_ppaa.columns:
+                            grp_ppaa["Aceptados Pagados (Esp. VIN)"] = 0
+
+                        grp_ppaa["Total_Computable"] = grp_ppaa["Documents Print"] + grp_ppaa["Aceptados Pagados (Esp. VIN)"]
+                        grp_ppaa["Color_Solido"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 1)", "CITROËN": "rgba(231, 76, 60, 1)"})
+                        grp_ppaa["Color_Medio"] = grp_ppaa["Marca"].map({"PEUGEOT": "rgba(46, 134, 193, 0.52)", "CITROËN": "rgba(231, 76, 60, 0.52)"})
+                        max_tot = max(grp_ppaa["Total_Computable"].max(), 1)
+
+                        fig_ppaa = go.Figure()
+                        eje_x_ped = [grp_ppaa["Mes_Objetivo"], grp_ppaa["Marca"]]
+
                         fig_ppaa.add_trace(go.Bar(
-                            x=eje_x_ped, y=grp_ppaa["Faltante"], name="Faltante a Meta",
-                            marker_color=grp_ppaa["Color_Claro"],
-                            marker_line=dict(color=grp_ppaa["Color_Solido"], width=1.2),
-                            text=grp_ppaa["Texto_Superior"], textposition="outside",
-                            outsidetextfont=dict(color="black", size=11, weight="bold"),
-                            showlegend=False
+                            x=eje_x_ped, y=grp_ppaa["Documents Print"], name="_dp_data",
+                            marker_color=grp_ppaa["Color_Solido"],
+                            text=grp_ppaa["Documents Print"].apply(lambda v: str(int(v)) if v > 0 else ""),
+                            textposition="inside", insidetextanchor="middle",
+                            insidetextfont=dict(color="white", size=12, weight="bold"),
+                            showlegend=False, hovertemplate="%{x}<br>Documents Print: %{y}<extra></extra>"
                         ))
 
-                        df_obj_ped_val = grp_ppaa[grp_ppaa["Objetivo"] > 0]
-                        if not df_obj_ped_val.empty:
-                            meses_m = grp_ppaa["Mes_Objetivo"].nunique()
-                            size_l = 42 if meses_m <= 3 else (26 if meses_m <= 6 else 18)
-                            fig_ppaa.add_trace(go.Scatter(
-                                x=[df_obj_ped_val["Mes_Objetivo"], df_obj_ped_val["Marca"]],
-                                y=df_obj_ped_val["Objetivo"], mode="markers", name="Objetivo",
-                                marker=dict(symbol="line-ew", size=size_l, line=dict(color="black", width=4)),
-                                hoverinfo="skip", showlegend=False
-                            ))
-                    else:
+                        fig_ppaa.add_trace(go.Bar(
+                            x=eje_x_ped, y=grp_ppaa["Aceptados Pagados (Esp. VIN)"], name="_ap_data",
+                            marker_color=grp_ppaa["Color_Medio"],
+                            text=grp_ppaa["Aceptados Pagados (Esp. VIN)"].apply(lambda v: str(int(v)) if v > 0 else ""),
+                            textposition="inside", insidetextanchor="middle",
+                            insidetextfont=dict(color="white", size=12, weight="bold"),
+                            showlegend=False, hovertemplate="%{x}<br>Aceptados Pagados: %{y}<extra></extra>"
+                        ))
+
                         fig_ppaa.add_trace(go.Scatter(
                             x=eje_x_ped,
                             y=grp_ppaa["Total_Computable"],
                             mode="text",
-                            text=grp_ppaa["Texto_Superior"],
+                            text=grp_ppaa["Total_Computable"].apply(lambda v: f"Total: {int(v)}" if v > 0 else ""),
                             textposition="top center",
                             textfont=dict(color="black", size=11, weight="bold"),
                             hoverinfo="skip",
                             showlegend=False
                         ))
 
-                    fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,1)", name="Documents Print"))
-                    fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.52)", name="Aceptados Pagados (Esp. VIN)"))
-                    if mostrar_obj_ped:
-                        fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.16)", marker_line=dict(color="rgba(100,100,100,1)", width=1.2), name="Faltante a la Meta"))
-                        fig_ppaa.add_trace(go.Scatter(x=[None], y=[None], mode="markers", marker=dict(symbol="line-ew", size=15, line=dict(color="black", width=3)), name="Objetivo"))
+                        fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,1)", name="Documents Print"))
+                        fig_ppaa.add_trace(go.Bar(x=[None], y=[None], marker_color="rgba(100,100,100,0.52)", name="Aceptados Pagados"))
 
-                    fig_ppaa.update_layout(
-                        barmode="stack", margin=dict(t=45),
-                        legend=dict(orientation="h", yanchor="bottom", y=1.05, xanchor="right", x=1, title=""),
-                        xaxis=dict(title="")
-                    )
-                    st.plotly_chart(fig_ppaa, use_container_width=True)
+                        fig_ppaa.update_layout(
+                            barmode="stack",
+                            margin=dict(t=55, b=10, l=10, r=10),
+                            yaxis=dict(range=[0, max_tot * 1.15]),
+                            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title="", traceorder="normal"),
+                            xaxis=dict(title="")
+                        )
+                        st.plotly_chart(fig_ppaa, use_container_width=True, key="chart_ppaa_obj_off")
                 else:
                     st.warning("No hay pedidos computables de Plan de Ahorro en el período seleccionado.")
 
@@ -1352,7 +1360,7 @@ with tab_pat:
             df_pat_marca = df_pat_filtrado[df_pat_filtrado["Marca"].isin(["PEUGEOT", "CITROËN"])].groupby(["Mes_Patentamiento", "Marca"]).size().reset_index(name="Cantidad")
             if not df_pat_marca.empty:
                 fig_pat_marca = grafico_cumplimiento_marca(df_pat_marca, "Mes_Patentamiento", df_objetivos_pat, mostrar_obj_pat, altura=300)
-                st.plotly_chart(fig_pat_marca, use_container_width=True)
+                st.plotly_chart(fig_pat_marca, use_container_width=True, key=f"chart_pat_{mostrar_obj_pat}")
             else:
                 st.info("No hay registros de Peugeot o Citroën para el filtro seleccionado.")
 
